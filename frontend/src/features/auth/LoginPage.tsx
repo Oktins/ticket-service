@@ -1,6 +1,6 @@
 import { Alert, Button, Card, Form, Input, Typography } from 'antd'
 import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { api } from '../../api/client'
@@ -50,14 +50,24 @@ export function LoginPage() {
           validateStatus={form.formState.errors.email ? 'error' : ''}
           help={form.formState.errors.email?.message}
         >
-          <Input autoComplete="username" {...form.register('email')} />
+          <Controller
+            name="email"
+            control={form.control}
+            render={({ field }) => <Input aria-label="E-mail" autoComplete="username" {...field} />}
+          />
         </Form.Item>
         <Form.Item
           label="Пароль"
           validateStatus={form.formState.errors.password ? 'error' : ''}
           help={form.formState.errors.password?.message}
         >
-          <Input.Password autoComplete="current-password" {...form.register('password')} />
+          <Controller
+            name="password"
+            control={form.control}
+            render={({ field }) => (
+              <Input.Password aria-label="Пароль" autoComplete="current-password" {...field} />
+            )}
+          />
         </Form.Item>
         <Button type="primary" htmlType="submit" block loading={form.formState.isSubmitting}>
           Войти

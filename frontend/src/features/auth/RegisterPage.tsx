@@ -1,6 +1,6 @@
 import { Alert, Button, Card, Form, Input, Typography } from 'antd'
 import { useState, type ReactNode } from 'react'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 import { Link, useNavigate } from 'react-router'
 
 import { api } from '../../api/client'
@@ -54,19 +54,31 @@ export function RegisterPage() {
       <Form layout="vertical" onFinish={form.handleSubmit(onSubmit)}>
         {formError ? <Alert type="error" showIcon title={formError} style={{ marginBottom: 16 }} /> : null}
         <Field label="ФИО" error={form.formState.errors.fullName?.message}>
-          <Input {...form.register('fullName')} />
+          <Controller name="fullName" control={form.control} render={({ field }) => <Input aria-label="ФИО" {...field} />} />
         </Field>
         <Field label="E-mail" error={form.formState.errors.email?.message}>
-          <Input autoComplete="username" {...form.register('email')} />
+          <Controller
+            name="email"
+            control={form.control}
+            render={({ field }) => <Input aria-label="E-mail" autoComplete="username" {...field} />}
+          />
         </Field>
         <Field label="Телефон" error={form.formState.errors.phone?.message}>
-          <Input {...form.register('phone')} />
+          <Controller name="phone" control={form.control} render={({ field }) => <Input {...field} />} />
         </Field>
         <Field label="Пароль" error={form.formState.errors.password?.message}>
-          <Input.Password autoComplete="new-password" {...form.register('password')} />
+          <Controller
+            name="password"
+            control={form.control}
+            render={({ field }) => <Input.Password aria-label="Пароль" autoComplete="new-password" {...field} />}
+          />
         </Field>
         <Field label="Повтор пароля" error={form.formState.errors.confirm?.message}>
-          <Input.Password autoComplete="new-password" {...form.register('confirm')} />
+          <Controller
+            name="confirm"
+            control={form.control}
+            render={({ field }) => <Input.Password aria-label="Повтор пароля" autoComplete="new-password" {...field} />}
+          />
         </Field>
         <Button type="primary" htmlType="submit" block loading={form.formState.isSubmitting}>
           Создать учётную запись
