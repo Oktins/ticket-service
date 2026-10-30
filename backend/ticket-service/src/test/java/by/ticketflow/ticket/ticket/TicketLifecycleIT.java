@@ -1,15 +1,16 @@
 package by.ticketflow.ticket.ticket;
 
+import by.ticketflow.ticket.common.domain.Priority;
 import by.ticketflow.ticket.common.domain.TicketAction;
 import by.ticketflow.ticket.common.domain.UserRole;
 import by.ticketflow.ticket.support.IntegrationTestBase;
 import by.ticketflow.ticket.support.MutableClock;
 import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
-import java.time.Duration;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,145 +21,149 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class TicketLifecycleIT extends IntegrationTestBase {
 
+    /** Вторник 03.03.2026 14:00 Europe/Minsk. Константа SPEC §8, не вычислена тестом. */
+    private static final Instant TUESDAY_14_00 = Instant.parse("2026-03-03T11:00:00Z");
+
     @Test
-    void fullPath_pauseShiftsSla_reopenCancelAndIllegalTransition() throws Exception {
+    @DisplayName("Основной путь: создание, взятие, ожидание клиента, решение и закрытие")
+    void mainPath_createTakeWaitResolveClose() throws Exception {
         var client = createUser(UserRole.CLIENT);
         var agent = createUser(UserRole.AGENT);
         join(agent, "Первая линия");
         String clientToken = login(client.getEmail());
         String agentToken = login(agent.getEmail());
-        long category = categoryId("ACCESS");
+        long id = create(clientToken, "Не открывается почта", "С утра не приходят письма от коллег, проверьте ящик.");
 
-        String created = mockMvc.perform(post("/api/v1/tickets")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"subject":"Не открывается почта","description":"С утра не приходят письма от коллег, проверьте ящик.","categoryId":%d}
-                                """.formatted(category)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.ticket.status").value("NEW"))
-                .andExpect(jsonPath("$.ticket.number").exists())
-                .andReturn().getResponse().getContentAsString();
-        long id = ((Number) JsonPath.read(created, "$.ticket.id")).longValue();
-        Instant dueBefore = Instant.parse(JsonPath.read(created, "$.ticket.resolutionDueAt"));
-
-        mockMvc.perform(post("/api/v1/tickets/" + id + "/take").header(HttpHeaders.AUTHORIZATION, "Bearer " + agentToken))
+        mockMvc.perform(post("/api/v1/tickets/" + id + "/take").header(HttpHeaders.AUTHORIZATION, auth(agentToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ticket.status").value("ASSIGNED"));
-        mockMvc.perform(post("/api/v1/tickets/" + id + "/transitions")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + agentToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"action":"START"}
-                                """))
-                .andExpect(status().isOk());
-        mockMvc.perform(post("/api/v1/tickets/" + id + "/transitions")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + agentToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"action":"WAIT_CUSTOMER","comment":"Пришлите, пожалуйста, точный адрес ящика."}
-                                """))
+        transition(agentToken, id, "{\"action\":\"START\"}");
+        transition(agentToken, id, "{\"action\":\"WAIT_CUSTOMER\",\"comment\":\"Пришлите, пожалуйста, точный адрес ящика.\"}");
+        comment(clientToken, id, "Адрес client@example.com, письма ждала вчера.");
+        mockMvc.perform(get("/api/v1/tickets/" + id).header(HttpHeaders.AUTHORIZATION, auth(clientToken)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.ticket.status").value("WAITING_CUSTOMER"));
+                .andExpect(jsonPath("$.ticket.status").value("IN_PROGRESS"));
+        transition(agentToken, id, "{\"action\":\"RESOLVE\",\"comment\":\"Квота ящика очищена, письма снова доставляются.\"}");
+        transition(clientToken, id, "{\"action\":\"CLOSE\"}")
+                .andExpect(jsonPath("$.ticket.status").value("CLOSED"));
+    }
 
-        MutableClock.INSTANCE.plus(Duration.ofDays(3));
-        clientToken = login(client.getEmail());
-        mockMvc.perform(post("/api/v1/tickets/" + id + "/comments")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
+    @Test
+    @DisplayName("Пауза с понедельника 11:00 до вторника 11:00 переносит срок на вторник 14:00")
+    void pauseAndResume_shiftsResolutionDueToTuesday14() throws Exception {
+        MutableClock.INSTANCE.set(Instant.parse("2026-03-02T07:00:00Z"));
+        var client = createUser(UserRole.CLIENT);
+        var agent = createUser(UserRole.AGENT);
+        join(agent, "Первая линия");
+        String clientToken = login(client.getEmail());
+        String agentToken = login(agent.getEmail());
+        long id = create(clientToken, "Критичный доступ к порталу", "Не могу войти в портал после смены пароля, прошу проверить учётную запись.");
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .patch("/api/v1/tickets/" + id + "/classification")
+                        .header(HttpHeaders.AUTHORIZATION, auth(agentToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"body":"Адрес client@example.com, письма ждала вчера.","visibility":"PUBLIC"}
-                                """))
-                .andExpect(status().isCreated());
+                                {"priority":"%s","reason":"Срок решения 4 часа"}
+                                """.formatted(Priority.CRITICAL)))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/tickets/" + id + "/take").header(HttpHeaders.AUTHORIZATION, auth(agentToken))).andExpect(status().isOk());
+        transition(agentToken, id, "{\"action\":\"START\"}");
 
-        String resumed = mockMvc.perform(get("/api/v1/tickets/" + id)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+        MutableClock.INSTANCE.set(Instant.parse("2026-03-02T08:00:00Z"));
+        agentToken = login(agent.getEmail());
+        transition(agentToken, id, "{\"action\":\"WAIT_CUSTOMER\",\"comment\":\"Уточните, пожалуйста, текст ошибки на экране входа.\"}");
+
+        MutableClock.INSTANCE.set(Instant.parse("2026-03-03T08:00:00Z"));
+        clientToken = login(client.getEmail());
+        comment(clientToken, id, "На экране написано, что пароль не подходит, хотя я его только сменила.");
+
+        String body = mockMvc.perform(get("/api/v1/tickets/" + id).header(HttpHeaders.AUTHORIZATION, auth(clientToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ticket.status").value("IN_PROGRESS"))
-                .andExpect(jsonPath("$.ticket.slaPausedAt").isEmpty())
+                .andExpect(jsonPath("$.ticket.slaPausedMinutes").value(540))
                 .andReturn().getResponse().getContentAsString();
-        Instant dueAfter = Instant.parse(JsonPath.read(resumed, "$.ticket.resolutionDueAt"));
-        assertThat(dueAfter).isAfter(dueBefore);
+        assertThat(Instant.parse(JsonPath.read(body, "$.ticket.resolutionDueAt"))).isEqualTo(TUESDAY_14_00);
+    }
 
-        agentToken = login(agent.getEmail());
-        mockMvc.perform(post("/api/v1/tickets/" + id + "/transitions")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + agentToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"action":"RESOLVE","comment":"Квота ящика очищена, письма снова доставляются."}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.ticket.status").value("RESOLVED"));
-        mockMvc.perform(post("/api/v1/tickets/" + id + "/transitions")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"action":"CLOSE"}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.ticket.status").value("CLOSED"));
+    @Test
+    @DisplayName("Клиент переоткрывает решённое обращение")
+    void reopen_fromResolved_returnsToInProgress() throws Exception {
+        var client = createUser(UserRole.CLIENT);
+        var agent = createUser(UserRole.AGENT);
+        join(agent, "Первая линия");
+        String clientToken = login(client.getEmail());
+        String agentToken = login(agent.getEmail());
+        long id = create(clientToken, "Повторный сбой почты", "После очистки квоты письма снова не доходят до ящика.");
+        walkToResolved(agentToken, id);
 
-        String another = create(clientToken, category, "Повторный сбой почты", "После очистки квоты письма снова не доходят до ящика.");
-        long reopenId = ((Number) JsonPath.read(another, "$.ticket.id")).longValue();
-        agentToken = login(agent.getEmail());
-        walkToResolved(agentToken, reopenId);
-        clientToken = login(client.getEmail());
-        mockMvc.perform(post("/api/v1/tickets/" + reopenId + "/transitions")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"action":"REOPEN","reason":"Проблема вернулась через час"}
-                                """))
-                .andExpect(status().isOk())
+        transition(clientToken, id, "{\"action\":\"REOPEN\",\"reason\":\"Проблема вернулась через час\"}")
                 .andExpect(jsonPath("$.ticket.status").value("IN_PROGRESS"))
                 .andExpect(jsonPath("$.ticket.reopenCount").value(1));
+    }
 
-        String cancelBody = create(clientToken, category, "Лишний запрос доступа", "Создала обращение по ошибке, доступ уже восстановили.");
-        long cancelId = ((Number) JsonPath.read(cancelBody, "$.ticket.id")).longValue();
-        mockMvc.perform(post("/api/v1/tickets/" + cancelId + "/transitions")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"action":"CANCEL","reason":"Вопрос снят"}
-                                """))
-                .andExpect(status().isOk())
+    @Test
+    @DisplayName("Клиент отменяет новое обращение с причиной")
+    void cancel_fromNew_setsCancelled() throws Exception {
+        var client = createUser(UserRole.CLIENT);
+        String clientToken = login(client.getEmail());
+        long id = create(clientToken, "Лишний запрос доступа", "Создала обращение по ошибке, доступ уже восстановили сами.");
+
+        transition(clientToken, id, "{\"action\":\"CANCEL\",\"reason\":\"Вопрос снят\"}")
                 .andExpect(jsonPath("$.ticket.status").value("CANCELLED"));
+    }
 
-        mockMvc.perform(post("/api/v1/tickets/" + cancelId + "/transitions")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
+    @Test
+    @DisplayName("Недопустимый переход возвращает 409")
+    void illegalTransition_returns409() throws Exception {
+        var client = createUser(UserRole.CLIENT);
+        String clientToken = login(client.getEmail());
+        long id = create(clientToken, "Ранний старт", "Обращение ещё не взято в работу, старт должен быть запрещён.");
+
+        mockMvc.perform(post("/api/v1/tickets/" + id + "/transitions")
+                        .header(HttpHeaders.AUTHORIZATION, auth(clientToken))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"action":"START"}
-                                """))
+                        .content("{\"action\":\"START\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ILLEGAL_TRANSITION"));
     }
 
-    private String create(String token, long category, String subject, String description) throws Exception {
-        return mockMvc.perform(post("/api/v1/tickets")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+    private long create(String token, String subject, String description) throws Exception {
+        String body = mockMvc.perform(post("/api/v1/tickets")
+                        .header(HttpHeaders.AUTHORIZATION, auth(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"subject":"%s","description":"%s","categoryId":%d}
-                                """.formatted(subject, description, category)))
+                                """.formatted(subject, description, categoryId("ACCESS"))))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.ticket.id")).longValue();
+    }
+
+    private org.springframework.test.web.servlet.ResultActions transition(String token, long id, String json) throws Exception {
+        return mockMvc.perform(post("/api/v1/tickets/" + id + "/transitions")
+                        .header(HttpHeaders.AUTHORIZATION, auth(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json))
+                .andExpect(status().isOk());
+    }
+
+    private void comment(String token, long id, String body) throws Exception {
+        mockMvc.perform(post("/api/v1/tickets/" + id + "/comments")
+                        .header(HttpHeaders.AUTHORIZATION, auth(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"body":"%s","visibility":"PUBLIC"}
+                                """.formatted(body)))
+                .andExpect(status().isCreated());
     }
 
     private void walkToResolved(String agentToken, long id) throws Exception {
-        mockMvc.perform(post("/api/v1/tickets/" + id + "/take").header(HttpHeaders.AUTHORIZATION, "Bearer " + agentToken))
-                .andExpect(status().isOk());
-        mockMvc.perform(post("/api/v1/tickets/" + id + "/transitions")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + agentToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"action\":\"%s\"}".formatted(TicketAction.START)))
-                .andExpect(status().isOk());
-        mockMvc.perform(post("/api/v1/tickets/" + id + "/transitions")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + agentToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"action":"RESOLVE","comment":"Повторно проверили доставку, очередь очищена."}
-                                """))
-                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/tickets/" + id + "/take").header(HttpHeaders.AUTHORIZATION, auth(agentToken))).andExpect(status().isOk());
+        transition(agentToken, id, "{\"action\":\"%s\"}".formatted(TicketAction.START));
+        transition(agentToken, id, "{\"action\":\"RESOLVE\",\"comment\":\"Повторно проверили доставку, очередь очищена.\"}");
+    }
+
+    private static String auth(String token) {
+        return "Bearer " + token;
     }
 }

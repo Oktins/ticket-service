@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
@@ -25,6 +24,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -34,50 +35,64 @@ class RefreshTokenServiceTest {
     @Mock
     private RefreshTokenRepository repository;
 
-    private final java.util.Map<String, RefreshToken> stored = new java.util.HashMap<>();
     private final AtomicLong ids = new AtomicLong();
     private RefreshTokenService service;
 
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(Instant.parse("2026-03-06T12:00:00Z"), ZoneOffset.UTC);
-        SecurityProperties properties = new SecurityProperties(
-                "secret", Duration.ofMinutes(15), Duration.ofDays(7), false, 5, Duration.ofMinutes(15));
-        service = new RefreshTokenService(repository, properties, clock, new ImmediateTransactions());
-        when(repository.save(any())).thenAnswer(invocation -> {
-            RefreshToken token = invocation.getArgument(0);
-            if (token.getId() == null) {
-                token.setId(ids.incrementAndGet());
-            }
-            stored.put(token.getTokenHash(), token);
-            return token;
-        });
-        when(repository.findByTokenHash(any())).thenAnswer(invocation ->
-                Optional.ofNullable(stored.get(invocation.getArgument(0))));
+        service = new RefreshTokenService(
+                repository,
+                new SecurityProperties("secret", Duration.ofMinutes(15), Duration.ofDays(7), false, 5, Duration.ofMinutes(15)),
+                clock,
+                new ImmediateTransactions());
     }
 
     @Test
-    void rotate_replacesTokenAndKeepsFamily() {
-        String raw = service.issue(5L, UUID.randomUUID(), "agent", "127.0.0.1");
-        RefreshToken original = stored.get(service.sha256(raw));
+    void rotate_marksTokenUsedAndLinksReplacement() {
+        when(repository.revokeIfActive(anyLong(), any())).thenReturn(1);
+        when(repository.save(any())).thenAnswer(invocation -> {
+            RefreshToken token = invocation.getArgument(0);
+            token.setId(ids.incrementAndGet());
+            return token;
+        });
+        RefreshToken current = token(4L);
 
-        String next = service.rotate(service.authenticate(raw), "agent", "127.0.0.1");
+        String next = service.rotate(current, "agent", "127.0.0.1");
 
-        assertThat(next).isNotEqualTo(raw);
-        assertThat(original.getRevokedAt()).isNotNull();
-        assertThat(original.getReplacedBy()).isNotNull();
-        assertThat(stored.get(service.sha256(next)).getFamilyId()).isEqualTo(original.getFamilyId());
+        assertThat(next).isNotBlank();
+        verify(repository).revokeIfActive(eq(4L), any());
+        verify(repository).linkReplacement(eq(4L), anyLong());
+    }
+
+    @Test
+    void rotate_whenAlreadyUsed_revokesFamily() {
+        when(repository.revokeIfActive(anyLong(), any())).thenReturn(0);
+        RefreshToken current = token(4L);
+
+        assertThatThrownBy(() -> service.rotate(current, "agent", "127.0.0.1"))
+                .isInstanceOf(UnauthorizedException.class);
+        verify(repository).revokeFamily(eq(current.getFamilyId()), any());
     }
 
     @Test
     void authenticate_reusedRevokedToken_revokesFamily() {
-        String raw = service.issue(5L, UUID.randomUUID(), "agent", "127.0.0.1");
-        RefreshToken original = stored.get(service.sha256(raw));
-        service.rotate(service.authenticate(raw), "agent", "127.0.0.1");
+        RefreshToken current = token(4L);
+        current.setRevokedAt(Instant.parse("2026-03-06T11:00:00Z"));
+        when(repository.findByTokenHash(any())).thenReturn(Optional.of(current));
 
-        assertThatThrownBy(() -> service.authenticate(raw))
+        assertThatThrownBy(() -> service.authenticate("raw-token"))
                 .isInstanceOf(UnauthorizedException.class);
-        verify(repository).revokeFamily(org.mockito.ArgumentMatchers.eq(original.getFamilyId()), any());
+        verify(repository).revokeFamily(eq(current.getFamilyId()), any());
+    }
+
+    private static RefreshToken token(Long id) {
+        RefreshToken token = new RefreshToken();
+        token.setId(id);
+        token.setUserId(5L);
+        token.setFamilyId(UUID.randomUUID());
+        token.setExpiresAt(Instant.parse("2026-03-13T12:00:00Z"));
+        return token;
     }
 
     private static final class ImmediateTransactions extends AbstractPlatformTransactionManager {

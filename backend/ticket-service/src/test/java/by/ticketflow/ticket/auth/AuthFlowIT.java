@@ -6,6 +6,10 @@ import by.ticketflow.ticket.support.IntegrationTestBase;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
+
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
@@ -91,6 +95,52 @@ class AuthFlowIT extends IntegrationTestBase {
         mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
+    }
+
+    @Test
+    void logout_withoutAccessToken_revokesRefreshCookie() throws Exception {
+        var user = createUser(UserRole.CLIENT);
+        MvcResult login = loginResult(user.getEmail());
+        Cookie cookie = login.getResponse().getCookie("refresh_token");
+
+        mockMvc.perform(post("/api/v1/auth/logout").cookie(cookie))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(post("/api/v1/auth/refresh").cookie(cookie))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void refresh_twoConcurrentCalls_onlyOneSucceeds() throws Exception {
+        var user = createUser(UserRole.CLIENT);
+        Cookie cookie = loginResult(user.getEmail()).getResponse().getCookie("refresh_token");
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(2);
+        AtomicInteger ok = new AtomicInteger();
+        AtomicInteger unauthorized = new AtomicInteger();
+        Runnable call = () -> {
+            try {
+                start.await();
+                int status = mockMvc.perform(post("/api/v1/auth/refresh").cookie(cookie))
+                        .andReturn().getResponse().getStatus();
+                if (status == 200) {
+                    ok.incrementAndGet();
+                } else if (status == 401) {
+                    unauthorized.incrementAndGet();
+                }
+            } catch (Exception exception) {
+                throw new RuntimeException(exception);
+            } finally {
+                done.countDown();
+            }
+        };
+        Thread first = new Thread(call);
+        Thread second = new Thread(call);
+        first.start();
+        second.start();
+        start.countDown();
+        org.assertj.core.api.Assertions.assertThat(done.await(15, TimeUnit.SECONDS)).isTrue();
+        org.assertj.core.api.Assertions.assertThat(ok.get()).isEqualTo(1);
+        org.assertj.core.api.Assertions.assertThat(unauthorized.get()).isEqualTo(1);
     }
 
     private MvcResult loginResult(String email) throws Exception {

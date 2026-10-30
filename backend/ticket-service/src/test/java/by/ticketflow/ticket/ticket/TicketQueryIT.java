@@ -80,6 +80,33 @@ class TicketQueryIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
     }
 
+    @Test
+    void sortByPriorityDesc_putsCriticalFirst() throws Exception {
+        var client = createUser(UserRole.CLIENT);
+        var agent = createUser(UserRole.AGENT);
+        join(agent, "Первая линия");
+        String clientToken = login(client.getEmail());
+        String agentToken = login(agent.getEmail());
+        long access = categoryId("ACCESS");
+        create(clientToken, access, "Обычное обращение", "Нужна консультация по настройке почтового клиента на ноутбуке.");
+        String critical = create(clientToken, access, "Аварийное обращение", "Портал недоступен у всего отдела с самого утра.");
+        long criticalId = jsonId(critical);
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .patch("/api/v1/tickets/" + criticalId + "/classification")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + agentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"priority":"CRITICAL","reason":"Массовый сбой"}
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/tickets")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
+                        .param("sort", "priority,desc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].priority").value("CRITICAL"));
+    }
+
     private String create(String token, long category, String subject, String description) throws Exception {
         return mockMvc.perform(post("/api/v1/tickets")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)

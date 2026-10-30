@@ -18,6 +18,10 @@ public final class MutableClock extends Clock {
         current.set(START);
     }
 
+    public void set(Instant instant) {
+        current.set(instant);
+    }
+
     public void plus(Duration duration) {
         current.updateAndGet(instant -> instant.plus(duration));
     }

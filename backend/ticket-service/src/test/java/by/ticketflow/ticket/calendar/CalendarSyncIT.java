@@ -1,5 +1,6 @@
 package by.ticketflow.ticket.calendar;
 
+import by.ticketflow.ticket.calendar.application.BusinessCalendarService;
 import by.ticketflow.ticket.common.domain.UserRole;
 import by.ticketflow.ticket.support.IntegrationTestBase;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -43,6 +44,8 @@ class CalendarSyncIT extends IntegrationTestBase {
 
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private BusinessCalendarService calendarService;
 
     @AfterAll
     static void stopWireMock() {
@@ -121,6 +124,29 @@ class CalendarSyncIT extends IntegrationTestBase {
                 """, String.class);
         org.assertj.core.api.Assertions.assertThat(source).isEqualTo("DEFAULT");
         org.assertj.core.api.Assertions.assertThat(dayType).isEqualTo("NON_WORKING");
+    }
+
+    @Test
+    void resync_replacesDefaultAndKeepsManual() throws Exception {
+        jdbc.update("DELETE FROM business_calendar WHERE calendar_date >= DATE '2026-01-01' AND calendar_date <= DATE '2026-12-31'");
+        stub(2026, 404, "101", 0);
+        calendarService.ensurePresent(2026);
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+                "SELECT source FROM business_calendar WHERE calendar_date = DATE '2026-03-03'", String.class))
+                .isEqualTo("DEFAULT");
+        calendarService.override(java.time.LocalDate.of(2026, 8, 15), by.ticketflow.ticket.common.domain.DayType.SHORTENED);
+
+        WIREMOCK.resetAll();
+        String fixture = new ClassPathResource("wiremock/isdayoff-2026-by.txt").getContentAsString(StandardCharsets.UTF_8).trim();
+        stub(2026, 200, fixture, 0);
+        calendarService.resyncYearsWithDefaults();
+
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+                "SELECT day_type || ':' || source FROM business_calendar WHERE calendar_date = DATE '2026-08-15'", String.class))
+                .isEqualTo("SHORTENED:MANUAL");
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+                "SELECT day_type || ':' || source FROM business_calendar WHERE calendar_date = DATE '2026-03-03'", String.class))
+                .isEqualTo("WORKING:ISDAYOFF");
     }
 
     private static void stub(int year, int status, String body, int delayMs) {

@@ -21,6 +21,10 @@ class TicketStateMachineTest {
                 .isEqualTo(TicketStatus.ASSIGNED);
         assertThat(machine.transit(cmd().action(TicketAction.ASSIGN).role(UserRole.SUPERVISOR).status(TicketStatus.ASSIGNED).build()))
                 .isEqualTo(TicketStatus.ASSIGNED);
+        assertThat(machine.transit(cmd().action(TicketAction.ASSIGN).role(UserRole.SUPERVISOR).status(TicketStatus.IN_PROGRESS).build()))
+                .isEqualTo(TicketStatus.IN_PROGRESS);
+        assertThat(machine.transit(cmd().action(TicketAction.ASSIGN).role(UserRole.SUPERVISOR).status(TicketStatus.WAITING_CUSTOMER).build()))
+                .isEqualTo(TicketStatus.WAITING_CUSTOMER);
         assertThat(machine.transit(cmd().action(TicketAction.TAKE).status(TicketStatus.NEW).build()))
                 .isEqualTo(TicketStatus.ASSIGNED);
         assertThat(machine.transit(cmd().action(TicketAction.START).status(TicketStatus.ASSIGNED).build()))
@@ -95,6 +99,13 @@ class TicketStateMachineTest {
     @Test
     void transit_assignByAgent_rejected() {
         assertRejected(cmd().action(TicketAction.ASSIGN).role(UserRole.AGENT));
+    }
+
+    @Test
+    void transit_assignFromResolvedClosedCancelled_rejected() {
+        assertRejected(cmd().action(TicketAction.ASSIGN).role(UserRole.SUPERVISOR).status(TicketStatus.RESOLVED));
+        assertRejected(cmd().action(TicketAction.ASSIGN).role(UserRole.SUPERVISOR).status(TicketStatus.CLOSED));
+        assertRejected(cmd().action(TicketAction.ASSIGN).role(UserRole.SUPERVISOR).status(TicketStatus.CANCELLED));
     }
 
     @Test
