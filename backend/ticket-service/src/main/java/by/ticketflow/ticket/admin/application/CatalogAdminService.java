@@ -100,16 +100,32 @@ public class CatalogAdminService {
         groupRepository.delete(group);
     }
 
+    /**
+     * Активные агенты группы для переназначения руководителем (UC-16).
+     * Заблокированные и руководители в список не входят.
+     */
+    @Transactional(readOnly = true)
+    public List<MemberResponse> activeAgents(Long groupId) {
+        requireGroup(groupId);
+        return memberRepository.findActiveAgents(groupId, UserStatus.ACTIVE, UserRole.AGENT).stream()
+                .map(this::toMember)
+                .toList();
+    }
+
     @Transactional(readOnly = true)
     public List<MemberResponse> members(Long groupId) {
         requireGroup(groupId);
         return memberRepository.findByIdGroupId(groupId).stream()
-                .map(member -> new MemberResponse(
-                        member.getUser().getId(),
-                        member.getUser().getFullName(),
-                        member.getUser().getRole().getCode(),
-                        member.getJoinedAt()))
+                .map(this::toMember)
                 .toList();
+    }
+
+    private MemberResponse toMember(GroupMember member) {
+        return new MemberResponse(
+                member.getUser().getId(),
+                member.getUser().getFullName(),
+                member.getUser().getRole().getCode(),
+                member.getJoinedAt());
     }
 
     @Transactional

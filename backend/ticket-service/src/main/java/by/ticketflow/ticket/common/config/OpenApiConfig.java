@@ -45,7 +45,7 @@ public class OpenApiConfig {
         return GroupedOpenApi.builder()
                 .group("reference")
                 .displayName("Справочники")
-                .pathsToMatch("/api/v1/categories", "/api/v1/support-groups")
+                .pathsToMatch("/api/v1/categories", "/api/v1/support-groups", "/api/v1/support-groups/**")
                 .build();
     }
 
