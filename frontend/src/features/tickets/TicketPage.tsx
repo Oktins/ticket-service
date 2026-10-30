@@ -9,6 +9,7 @@ import { SlaBadge } from '../../components/SlaBadge'
 import { StatusTag } from '../../components/StatusTag'
 import { formatDateTime, formatPaused } from '../../lib/format'
 import { channelLabel, historyLabel, priorityLabel, statusLabel } from '../../lib/labels'
+import { TicketActions } from './TicketActions'
 
 const flow: TicketStatus[] = ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']
 
@@ -38,6 +39,9 @@ export function TicketPage() {
             <span>{card.priority ? priorityLabel[card.priority] : ''}</span>
             <SlaBadge status={card.slaStatus} paused={Boolean(card.slaPausedAt)} />
           </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 240px', gap: 24 }}>
+          <div>
+          {ticket.data ? <TicketActions details={ticket.data} /> : null}
           <Steps
             current={Math.max(current, 0)}
             status={card.status === 'CANCELLED' ? 'error' : card.status === 'WAITING_CUSTOMER' ? 'wait' : 'process'}
@@ -79,7 +83,18 @@ export function TicketPage() {
                       <List.Item>
                         <List.Item.Meta
                           title={`${comment.authorName ?? '—'} · ${formatDateTime(comment.createdAt)}`}
-                          description={comment.body}
+                          description={
+                            <div
+                              style={
+                                comment.visibility === 'INTERNAL'
+                                  ? { background: '#fff7e6', padding: 8 }
+                                  : undefined
+                              }
+                            >
+                              {comment.visibility === 'INTERNAL' ? <div>Только для сотрудников</div> : null}
+                              {comment.body}
+                            </div>
+                          }
                         />
                       </List.Item>
                     )}
@@ -113,6 +128,9 @@ export function TicketPage() {
               {ticket.data.feedback.rating} из 5. {ticket.data.feedback.comment}
             </Card>
           ) : null}
+          </div>
+          <aside />
+          </div>
         </>
       ) : null}
     </LoadState>
