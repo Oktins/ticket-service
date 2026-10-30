@@ -88,6 +88,21 @@ services:
       retries: 18
       start_period: 90s
 
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      ticket-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
   ai-assistant-service:
     build:
       context: ./backend

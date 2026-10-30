@@ -15,6 +15,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
+- Интерфейс: http://localhost:8080
 - API и Swagger UI: http://localhost:8081/swagger-ui.html
 - Проверка живости: http://localhost:8081/actuator/health
 - ИИ-сервис (каркас): http://localhost:8082/actuator/health
@@ -28,6 +29,16 @@ docker compose up --build -d
 | `supervisor@ticketflow.by` | Руководитель |
 | `agent1@ticketflow.by` … `agent5@ticketflow.by` | Агенты |
 | `client1@ticketflow.by` … `client4@ticketflow.by` | Клиенты |
+
+## Разработка интерфейса
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Vite проксирует `/api` на `http://localhost:8081`. Для этого backend должен быть уже запущен. Вход через Docker идёт на одном origin `http://localhost:8080`, cookie `refresh_token` остаётся `SameSite=Strict`. Для HTTP-стенда `COOKIE_SECURE=false` (значение по умолчанию в `application.yml`).
 
 ## Проверки без Docker Compose
 

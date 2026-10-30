@@ -11,6 +11,9 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    chunkSizeWarningLimit: 2000,
+  },
   test: {
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
