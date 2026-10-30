@@ -9,3 +9,4 @@ ticketflow:
     max-retries: 2
     retry-backoff: 20ms
     sync-on-startup: false
+    resync-enabled: false

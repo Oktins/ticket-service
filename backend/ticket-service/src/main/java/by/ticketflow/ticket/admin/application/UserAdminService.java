@@ -4,6 +4,7 @@ import by.ticketflow.ticket.admin.api.CatalogDtos.CreateEmployeeRequest;
 import by.ticketflow.ticket.admin.api.CatalogDtos.UpdateEmployeeRequest;
 import by.ticketflow.ticket.admin.api.CatalogDtos.UserAdminResponse;
 import by.ticketflow.ticket.auth.application.RefreshTokenService;
+import by.ticketflow.ticket.common.api.LikePatterns;
 import by.ticketflow.ticket.common.api.PageRequests;
 import by.ticketflow.ticket.common.api.PageResponse;
 import by.ticketflow.ticket.common.domain.UserRole;
@@ -30,7 +31,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 @Slf4j
@@ -56,10 +56,10 @@ public class UserAdminService {
         Specification<UserAccount> specification = (root, cq, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (query != null && !query.isBlank()) {
-                String pattern = "%" + query.trim().toLowerCase(Locale.ROOT) + "%";
+                String pattern = LikePatterns.contains(query);
                 predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("email")), pattern),
-                        cb.like(cb.lower(root.get("fullName")), pattern)));
+                        cb.like(cb.lower(root.get("email")), pattern, '\\'),
+                        cb.like(cb.lower(root.get("fullName")), pattern, '\\')));
             }
             if (role != null) {
                 predicates.add(cb.equal(root.get("role").get("code"), role));

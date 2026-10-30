@@ -70,6 +70,8 @@ ticketflow:
     max-retries: 2
     retry-backoff: 500ms
     sync-on-startup: true
+    resync-enabled: true
+    resync-cron: "0 0 3 * * *"
 
 logging:
   structured:

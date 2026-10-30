@@ -15,6 +15,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.UUID;
@@ -42,6 +43,10 @@ public class RefreshTokenService {
 
     @Transactional
     public String issue(Long userId, UUID familyId, String userAgent, String ipAddress) {
+        return create(userId, familyId, userAgent, ipAddress).raw();
+    }
+
+    private Issued create(Long userId, UUID familyId, String userAgent, String ipAddress) {
         String raw = newToken();
         RefreshToken token = new RefreshToken();
         token.setUserId(userId);
@@ -51,8 +56,7 @@ public class RefreshTokenService {
         token.setUserAgent(clip(userAgent, 255));
         token.setIpAddress(clip(ipAddress, 45));
         token.setCreatedAt(clock.instant());
-        repository.save(token);
-        return raw;
+        return new Issued(raw, repository.save(token));
     }
 
     /**
@@ -74,26 +78,36 @@ public class RefreshTokenService {
         return existing;
     }
 
+    /**
+     * Атомарно помечает токен использованным. Ноль затронутых строк — параллельный запрос
+     * уже ротировал его: это повторное использование, семейство отзывается.
+     */
     @Transactional
     public String rotate(RefreshToken existing, String userAgent, String ipAddress) {
-        String next = issue(existing.getUserId(), existing.getFamilyId(), userAgent, ipAddress);
-        RefreshToken created = repository.findByTokenHash(sha256(next))
-                .orElseThrow(() -> new IllegalStateException("Новый refresh-токен не сохранён"));
-        existing.setRevokedAt(clock.instant());
-        existing.setReplacedBy(created);
-        repository.save(existing);
-        return next;
+        Long id = existing.getId();
+        Long userId = existing.getUserId();
+        UUID familyId = existing.getFamilyId();
+        Instant now = clock.instant();
+        int updated = repository.revokeIfActive(id, now);
+        if (updated == 0) {
+            requiresNew.executeWithoutResult(status -> repository.revokeFamily(familyId, clock.instant()));
+            throw new UnauthorizedException("Refresh-токен уже использован, сессия отозвана");
+        }
+        Issued next = create(userId, familyId, userAgent, ipAddress);
+        repository.linkReplacement(id, next.token().getId());
+        return next.raw();
     }
 
     @Transactional
-    public void revoke(String rawToken) {
+    public java.util.Optional<Long> revokePresent(String rawToken) {
         if (rawToken == null || rawToken.isBlank()) {
-            return;
+            return java.util.Optional.empty();
         }
-        repository.findByTokenHash(sha256(rawToken)).ifPresent(token -> {
+        return repository.findByTokenHash(sha256(rawToken)).map(token -> {
             if (token.getRevokedAt() == null) {
                 token.setRevokedAt(clock.instant());
             }
+            return token.getUserId();
         });
     }
 
@@ -115,6 +129,9 @@ public class RefreshTokenService {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private record Issued(String raw, RefreshToken token) {
     }
 
     private static String clip(String value, int max) {

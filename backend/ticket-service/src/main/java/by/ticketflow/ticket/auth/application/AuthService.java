@@ -22,6 +22,7 @@ import by.ticketflow.ticket.user.infrastructure.RoleRepository;
 import by.ticketflow.ticket.user.infrastructure.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import jakarta.annotation.PostConstruct;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,6 +43,12 @@ public class AuthService {
     private final LoginAttemptLimiter loginAttemptLimiter;
     private final UserMapper userMapper;
     private final Clock clock;
+    private String dummyPasswordHash;
+
+    @PostConstruct
+    void initDummyPasswordHash() {
+        dummyPasswordHash = passwordEncoder.encode("ticketflow-dummy-password");
+    }
 
     @Transactional
     public UserResponse register(RegisterRequest request) {
@@ -72,7 +79,9 @@ public class AuthService {
         String email = Emails.normalize(request.email());
         loginAttemptLimiter.checkAllowed(email);
         UserAccount user = userRepository.findWithRoleByEmail(email).orElse(null);
-        if (user == null || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        String hash = user == null ? dummyPasswordHash : user.getPasswordHash();
+        boolean passwordMatches = passwordEncoder.matches(request.password(), hash);
+        if (user == null || !passwordMatches) {
             loginAttemptLimiter.recordFailure(email);
             throw new UnauthorizedException("Неверный e-mail или пароль");
         }
@@ -104,8 +113,9 @@ public class AuthService {
 
     @Transactional
     public void logout(String rawRefreshToken) {
-        refreshTokenService.revoke(rawRefreshToken);
-        log.info("User {} logged out", SecurityUtils.current().id());
+        refreshTokenService.revokePresent(rawRefreshToken).ifPresentOrElse(
+                userId -> log.info("User {} logged out", userId),
+                () -> log.info("Logout without an active refresh token"));
     }
 
     @Transactional(readOnly = true)

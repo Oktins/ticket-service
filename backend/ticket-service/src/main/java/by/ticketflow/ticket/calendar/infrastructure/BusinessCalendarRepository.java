@@ -1,6 +1,7 @@
 package by.ticketflow.ticket.calendar.infrastructure;
 
 import by.ticketflow.ticket.calendar.domain.BusinessCalendarDay;
+import by.ticketflow.ticket.common.domain.CalendarSource;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -23,6 +24,12 @@ public interface BusinessCalendarRepository extends JpaRepository<BusinessCalend
              where day.date >= :from and day.date <= :to
             """)
     long countBetween(LocalDate from, LocalDate to);
+
+    @Query("""
+            select count(day) from BusinessCalendarDay day
+             where day.date >= :from and day.date <= :to and day.source = :source
+            """)
+    long countBySource(LocalDate from, LocalDate to, CalendarSource source);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """

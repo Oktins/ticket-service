@@ -11,6 +11,7 @@ public record CalendarProperties(
         Duration readTimeout,
         int maxRetries,
         Duration retryBackoff,
-        boolean syncOnStartup
+        boolean syncOnStartup,
+        boolean resyncEnabled
 ) {
 }

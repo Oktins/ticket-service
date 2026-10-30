@@ -83,6 +83,7 @@ public final class TicketDtos {
             boolean firstResponseBreached,
             SlaStatus slaStatus,
             Instant slaPausedAt,
+            int slaPausedMinutes,
             short escalationLevel,
             short reopenCount,
             Instant assignedAt,

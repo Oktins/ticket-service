@@ -14,6 +14,14 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     Optional<RefreshToken> findByTokenHash(String tokenHash);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update RefreshToken t set t.revokedAt = :now where t.id = :id and t.revokedAt is null")
+    int revokeIfActive(Long id, Instant now);
+
+    @Modifying(flushAutomatically = true)
+    @Query(value = "UPDATE refresh_tokens SET replaced_by_id = :nextId WHERE id = :id", nativeQuery = true)
+    void linkReplacement(Long id, Long nextId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update RefreshToken token
                set token.revokedAt = :revokedAt

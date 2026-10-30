@@ -21,8 +21,10 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.Formula;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
@@ -56,6 +58,10 @@ public class Ticket {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10)
     private Priority priority = Priority.MEDIUM;
+
+    @Formula("CASE priority WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2 ELSE 1 END")
+    @Setter(AccessLevel.NONE)
+    private int priorityRank;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -102,6 +108,9 @@ public class Ticket {
 
     @Column(name = "sla_paused_at")
     private Instant slaPausedAt;
+
+    @Column(name = "sla_paused_minutes", nullable = false)
+    private int slaPausedMinutes;
 
     @Column(name = "escalation_level", nullable = false)
     private short escalationLevel;

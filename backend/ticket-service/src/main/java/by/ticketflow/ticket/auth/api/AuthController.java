@@ -60,7 +60,8 @@ public class AuthController {
         return session.response();
     }
 
-    @Operation(summary = "Выйти и отозвать refresh-токен")
+    @Operation(summary = "Выйти и отозвать refresh-токен. Access-токен не требуется")
+    @SecurityRequirements
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
         authService.logout(readCookie(httpRequest));

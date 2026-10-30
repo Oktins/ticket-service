@@ -17,7 +17,7 @@ public final class PageRequests {
             "createdAt", "createdAt",
             "updatedAt", "updatedAt",
             "resolutionDueAt", "resolutionDueAt",
-            "priority", "priority",
+            "priority", "priorityRank",
             "status", "status",
             "number", "number");
 

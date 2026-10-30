@@ -2,21 +2,25 @@ package by.ticketflow.ticket.common.security;
 
 import by.ticketflow.ticket.common.config.SecurityProperties;
 import by.ticketflow.ticket.common.exception.TooManyRequestsException;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Скользящее окно неудачных входов: 5 попыток за 15 минут на один e-mail.
+ * Записи живут не дольше окна и ограничены по числу ключей, чтобы случайные адреса не растили память.
  */
 @Component
 public class LoginAttemptLimiter {
 
-    private final ConcurrentHashMap<String, Deque<Instant>> attempts = new ConcurrentHashMap<>();
+    private static final int MAX_KEYS = 10_000;
+
+    private final Cache<String, Deque<Instant>> attempts;
     private final Clock clock;
     private final int maxAttempts;
     private final java.time.Duration window;
@@ -25,10 +29,18 @@ public class LoginAttemptLimiter {
         this.clock = clock;
         this.maxAttempts = properties.loginMaxAttempts();
         this.window = properties.loginWindow();
+        this.attempts = Caffeine.newBuilder()
+                .expireAfterWrite(window)
+                .maximumSize(MAX_KEYS)
+                .ticker(() -> clock.instant().toEpochMilli() * 1_000_000L)
+                .build();
     }
 
     public void checkAllowed(String email) {
-        Deque<Instant> deque = attempts.computeIfAbsent(email, key -> new ArrayDeque<>());
+        Deque<Instant> deque = attempts.getIfPresent(email);
+        if (deque == null) {
+            return;
+        }
         synchronized (deque) {
             prune(deque);
             if (deque.size() >= maxAttempts) {
@@ -39,15 +51,16 @@ public class LoginAttemptLimiter {
     }
 
     public void recordFailure(String email) {
-        Deque<Instant> deque = attempts.computeIfAbsent(email, key -> new ArrayDeque<>());
+        Deque<Instant> deque = attempts.get(email, key -> new ArrayDeque<>());
         synchronized (deque) {
             prune(deque);
             deque.addLast(clock.instant());
         }
+        attempts.put(email, deque);
     }
 
     public void recordSuccess(String email) {
-        attempts.remove(email);
+        attempts.invalidate(email);
     }
 
     private void prune(Deque<Instant> deque) {

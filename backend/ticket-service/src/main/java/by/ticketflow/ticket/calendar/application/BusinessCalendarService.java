@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.context.event.EventListener;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.stereotype.Service;
@@ -91,6 +92,34 @@ public class BusinessCalendarService implements BusinessDayClassifier {
         validateYear(year);
         syncYear(year);
         return (int) repository.countBetween(start(year), end(year));
+    }
+
+    @Scheduled(cron = "${ticketflow.calendar.resync-cron:0 0 3 * * *}", zone = "Europe/Minsk")
+    public void scheduledResync() {
+        if (!properties.resyncEnabled()) {
+            return;
+        }
+        resyncYearsWithDefaults();
+    }
+
+    /**
+     * Повторно загружает годы, в которых остались дни DEFAULT после неудачного isdayoff.
+     */
+    public void resyncYearsWithDefaults() {
+        int year = LocalDate.now(clock).getYear();
+        resyncYear(year);
+        resyncYear(year + 1);
+    }
+
+    private void resyncYear(int year) {
+        if (repository.countBySource(start(year), end(year), CalendarSource.DEFAULT) == 0) {
+            return;
+        }
+        try {
+            syncYear(year);
+        } catch (ExternalServiceUnavailableException exception) {
+            log.warn("Повторная синхронизация календаря {} не удалась: {}", year, exception.getMessage());
+        }
     }
 
     public void override(LocalDate date, DayType dayType) {

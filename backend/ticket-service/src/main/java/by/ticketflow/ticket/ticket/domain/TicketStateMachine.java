@@ -36,12 +36,12 @@ public final class TicketStateMachine {
     }
 
     private TicketStatus assign(TransitionCommand command) {
-        requireStatus(command, TicketStatus.NEW, TicketStatus.ASSIGNED);
+        requireStatus(command, TicketStatus.NEW, TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS, TicketStatus.WAITING_CUSTOMER);
         requireRole(command, UserRole.SUPERVISOR);
         if (!command.targetAssigneeInGroup() || !command.targetAssigneeIsAgent()) {
             throw denied(command, "Исполнитель должен быть активным агентом этой группы");
         }
-        return TicketStatus.ASSIGNED;
+        return command.status() == TicketStatus.NEW ? TicketStatus.ASSIGNED : command.status();
     }
 
     private TicketStatus take(TransitionCommand command) {

@@ -5,6 +5,7 @@ import by.ticketflow.ticket.common.domain.SlaStatus;
 import by.ticketflow.ticket.common.domain.TicketScope;
 import by.ticketflow.ticket.common.domain.TicketStatus;
 import by.ticketflow.ticket.common.domain.UserRole;
+import by.ticketflow.ticket.common.api.LikePatterns;
 import by.ticketflow.ticket.common.exception.AccessDeniedBusinessException;
 import by.ticketflow.ticket.common.security.CurrentUser;
 import by.ticketflow.ticket.ticket.domain.Ticket;
@@ -14,7 +15,6 @@ import org.springframework.data.jpa.domain.Specification;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 public final class TicketSpecifications {
 
@@ -58,7 +58,7 @@ public final class TicketSpecifications {
                 predicates.add(cb.equal(root.get("slaStatus"), search.slaStatus()));
             }
             if (search.query() != null && !search.query().isBlank()) {
-                String pattern = "%" + escape(search.query().trim().toLowerCase(Locale.ROOT)) + "%";
+                String pattern = LikePatterns.contains(search.query());
                 predicates.add(cb.or(
                         cb.like(cb.lower(root.get("number")), pattern, '\\'),
                         cb.like(cb.lower(root.get("subject")), pattern, '\\')));
@@ -112,7 +112,4 @@ public final class TicketSpecifications {
         };
     }
 
-    private static String escape(String value) {
-        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
-    }
 }
