@@ -1,0 +1,77 @@
+spring:
+  application:
+    name: ticket-service
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+      hibernate.type.preferred_instant_jdbc_type: TIMESTAMP_WITH_TIMEZONE
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+
+server:
+  port: 8081
+  error:
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+  tracing:
+    sampling:
+      probability: 1.0
+
+info:
+  app:
+    name: TicketFlow ticket-service
+    description: Сервис обращений, SLA и справочников
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: alpha
+  paths-to-match: /api/v1/**
+
+ticketflow:
+  security:
+    jwt-secret: ${JWT_SECRET}
+    access-token-ttl: 15m
+    refresh-token-ttl: 7d
+    cookie-secure: ${COOKIE_SECURE:false}
+    login-max-attempts: 5
+    login-window: 15m
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:8080}
+  calendar:
+    base-url: ${ISDAYOFF_BASE_URL:https://isdayoff.ru}
+    connect-timeout: 3s
+    read-timeout: 10s
+    max-retries: 2
+    retry-backoff: 500ms
+    sync-on-startup: true
+
+logging:
+  structured:
+    format:
+      console: ecs

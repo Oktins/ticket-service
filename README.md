@@ -1,0 +1,38 @@
+# TicketFlow
+
+Веб-система службы поддержки: приём и обработка обращений, SLA по производственному календарю Республики Беларусь, роли клиентов и сотрудников.
+
+Курсовой проект БГУИР (ИИСиК). Спецификация: `docs/SPEC.md`.
+
+## Стек
+
+Java 21, Spring Boot 4, PostgreSQL 17, Flyway, Apache Kafka 4 (KRaft), React — со второго этапа. Версии зависимостей зафиксированы в `docs/DEV_NOTES.md`.
+
+## Быстрый старт
+
+```bash
+cp .env.example .env
+docker compose up --build -d
+```
+
+- API и Swagger UI: http://localhost:8081/swagger-ui.html
+- Проверка живости: http://localhost:8081/actuator/health
+- ИИ-сервис (каркас): http://localhost:8082/actuator/health
+- Kafka UI: http://localhost:8090
+
+Профиль `demo` создаёт демо-пользователей (пароль у всех `Demo1234!`):
+
+| E-mail | Роль |
+|---|---|
+| `admin@ticketflow.by` | Администратор |
+| `supervisor@ticketflow.by` | Руководитель |
+| `agent1@ticketflow.by` … `agent5@ticketflow.by` | Агенты |
+| `client1@ticketflow.by` … `client4@ticketflow.by` | Клиенты |
+
+## Проверки без Docker Compose
+
+```bash
+cd backend && ./mvnw -B verify
+```
+
+Резервная копия БД: `scripts/backup.sh`, восстановление: `scripts/restore.sh backups/<файл>.sql`.

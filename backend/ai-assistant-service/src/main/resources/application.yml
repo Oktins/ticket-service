@@ -1,0 +1,32 @@
+spring:
+  application:
+    name: ai-assistant-service
+
+server:
+  port: 8082
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+
+info:
+  app:
+    name: TicketFlow ai-assistant-service
+    description: Каркас сервиса ИИ-ассистента
+
+logging:
+  structured:
+    format:
+      console: ecs

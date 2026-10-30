@@ -1,0 +1,11 @@
+ticketflow:
+  security:
+    jwt-secret: test-jwt-secret-must-be-at-least-32-bytes-long
+    cookie-secure: false
+  calendar:
+    base-url: http://127.0.0.1:9
+    connect-timeout: 300ms
+    read-timeout: 300ms
+    max-retries: 2
+    retry-backoff: 20ms
+    sync-on-startup: false

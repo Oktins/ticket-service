@@ -1,0 +1,25 @@
+# Secrets and local data
+.env
+backups/
+*.log
+
+# Java / Maven
+target/
+!.mvn/wrapper/maven-wrapper.jar
+*.class
+hs_err_pid*
+
+# Node
+node_modules/
+dist/
+coverage/
+
+# OS and IDE
+.DS_Store
+.idea/
+*.iml
+.project
+.classpath
+.settings/
+.vscode/
+*.swp
