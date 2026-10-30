@@ -111,3 +111,79 @@ SMOKE OK
 - Смена роли агента на другую или его блокировка не снимает членство в группах и не снимает уже назначенные обращения. Маршрутизация этапа 3 обязана выбирать только активных агентов.
 - Access-токен после выхода остаётся действительным до истечения 15 минут; отзывается refresh-токен.
 - Если isdayoff недоступен, дни `DEFAULT` остаются до ближайшей ночной пересинхронизации или ручного `POST /admin/calendar/sync`.
+
+## Этап 2 — Frontend (ядро) (30.10.2026)
+
+### Сделано
+- A. `GET /api/v1/support-groups/{id}/members` для SUPERVISOR и ADMIN: только активные агенты группы. SPEC 1.2, OpenAPI обновлён, `GroupMembersIT`.
+- B. Каркас SPA: типы из OpenAPI (`npm run api:types`), клиент на `fetch`, access-токен только в памяти, один refresh на пачку 401 и между вкладками через Web Locks, Problem Details, layout и меню по ролям.
+- C. Экраны входа, регистрации, «Мои обращения», «Новое обращение», очередь (вкладки агента и «Все» у руководителя), админ-разделы пользователей, групп, категорий, SLA, календаря и настроек. Фильтры списков живут в query-параметрах URL.
+- D. `availableActions` по матрице SPEC §5. Карточка: шаги статуса, реквизиты, переписка с пометкой внутренних комментариев, история, действия с `version`. Правая колонка под будущую ИИ-панель пустая.
+- E. `frontend/Dockerfile` и nginx: SPA и `/api` на порту 8080. Cookie `refresh_token` через nginx: HttpOnly, SameSite=Strict, без Secure.
+- F. Vitest: матрица действий, один refresh при параллельных 401, формы, RoleGuard, метки, фильтр очереди.
+- G. Kafka, ИИ, уведомления, база знаний, дашборд и отчёты не добавлялись.
+
+### Версии
+- Backend без изменений относительно этапа 1b.
+- Node 24, React 19.3.1, React DOM 19.3.1, React Router 8.5.1, Ant Design 6.6.8, `@ant-design/icons` 6.3.4, Vite 8.3.5, TypeScript 5.9.3, TanStack Query 5.105.0, Zustand 5.0.16, React Hook Form 7.91.0, Zod 4.6.7, dayjs 1.11.23, Vitest 5.0.5, MSW 3.0.3, Testing Library React 16.3.3.
+- TypeScript 5.9.3 — последняя ветка 5.x, которую принимают `openapi-typescript` и `typescript-eslint`. TypeScript 7 этими пакетами не резолвится.
+
+### Отклонения от SPEC
+- нет
+
+### Как проверить
+```bash
+cd backend && ./mvnw -B verify
+cd frontend && npm ci && npm run lint && npm run typecheck && npm test && npm run build
+docker compose up --build -d
+./scripts/smoke.sh
+```
+Интерфейс: http://localhost:8080. Локальная разработка: `cd frontend && npm run dev` (прокси `/api` → `localhost:8081`).
+
+`./mvnw -B verify`: 74 теста (73 в ticket-service, включая `GroupMembersIT`, 1 в ai-assistant-service), падений нет.
+
+`npm test` во frontend: 40 тестов, 6 файлов, падений нет. `npm run lint` без предупреждений, `npm run build` успешен.
+
+Вывод `./scripts/smoke.sh`:
+```
+TicketFlow smoke http://localhost:8081
+PASS health
+PASS login client1
+PASS create ticket 20
+PASS login agent1
+PASS take
+PASS start
+PASS wait customer
+PASS client reply
+PASS auto resume
+PASS resolve
+PASS close
+PASS foreign ticket 404
+PASS illegal transition 409
+PASS bad password 401
+SMOKE OK
+```
+
+В браузере на `http://localhost:8080`: форма входа, вход `client1@ticketflow.by`, список «Мои обращения» с датами `DD.MM.YYYY HH:mm` и меню клиента. Через nginx `POST /api/v1/auth/login` ставит `Set-Cookie: refresh_token; HttpOnly; SameSite=Strict` без флага Secure.
+
+### Экраны
+| Экран | Маршрут | Требования |
+|---|---|---|
+| Вход | `/login` | вход, 401 и 429 |
+| Регистрация клиента | `/register` | FR-01 |
+| Мои обращения | `/tickets` | FR-08 |
+| Новое обращение | `/tickets/new` | FR-06 |
+| Карточка | `/tickets/:id` | FR-09–FR-12, FR-15, FR-17, FR-20, FR-23, UC-16 |
+| Очередь | `/queue` | FR-13, FR-14 |
+| Пользователи | `/admin/users` | FR-25 |
+| Группы | `/admin/groups` | FR-26 |
+| Категории | `/admin/categories` | FR-26 |
+| SLA-политики | `/admin/sla` | FR-26 |
+| Календарь | `/admin/calendar` | FR-27 |
+| Настройки | `/admin/settings` | FR-28 |
+
+### Известные ограничения
+- Фильтр «исполнитель» в очереди руководителя — числовой id: отдельного справочника пользователей для SUPERVISOR нет.
+- В меню нет пунктов ИИ, уведомлений, базы знаний, дашборда и отчётов: это этапы 3–4, для них оставлены `features/` и пустая колонка карточки.
+- Access-токен после выхода живёт до 15 минут; отзывается refresh-cookie.
+
