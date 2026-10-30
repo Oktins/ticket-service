@@ -2,7 +2,7 @@
 
 > **Единственный источник правды** для кода (Cursor) и пояснительной записки (Claude).
 > Тема курсовой работы: «Программное средство реализации тикет-сервиса с интеграцией ИИ-ассистента и системы управления обращениями».
-> Дисциплина: ИИСиК, БГУИР, 2026. Версия спецификации: 1.0 (30.10.2026).
+> Дисциплина: ИИСиК, БГУИР, 2026. Версия спецификации: 1.1 (30.10.2026, после ревью этапа 1; список изменений — в конце файла, раздел «История изменений»).
 >
 > Правило: любое отклонение от спецификации в коде фиксируется в `docs/DEV_NOTES.md` (раздел «Отклонения»), а в спецификацию вносится только после согласования.
 
@@ -125,7 +125,7 @@
 
 | Действие | Из | В | Кто | Условия и побочные эффекты |
 |---|---|---|---|---|
-| `ASSIGN` (система или руководитель) | NEW, ASSIGNED | ASSIGNED | система, SUPERVISOR | исполнитель — член группы; событие `TicketAssigned` |
+| `ASSIGN` (система или руководитель) | NEW, ASSIGNED, IN_PROGRESS, WAITING_CUSTOMER | NEW → ASSIGNED; в остальных статусах статус **не меняется** | система, SUPERVISOR | исполнитель — активный агент, член группы обращения; для переназначения (UC-16) работающего обращения новый исполнитель заменяет прежнего; история `ASSIGNED` с прежним и новым исполнителем; событие `TicketAssigned` |
 | `TAKE` | NEW | ASSIGNED | AGENT | член группы обращения; нагрузка < лимита |
 | `START` | ASSIGNED | IN_PROGRESS | исполнитель | — |
 | `WAIT_CUSTOMER` | IN_PROGRESS | WAITING_CUSTOMER | исполнитель | обязателен публичный комментарий-вопрос; `sla_paused_at = now` |
@@ -176,7 +176,7 @@
 |---|---|---|
 | id | BIGSERIAL | PK |
 | user_id | BIGINT | NOT NULL, FK → users ON DELETE CASCADE; индекс |
-| token_hash | CHAR(64) | NOT NULL, UNIQUE (SHA-256 от токена; сам токен не хранится) |
+| token_hash | VARCHAR(64) | NOT NULL, UNIQUE (SHA-256 от токена в hex; сам токен не хранится). Принято в этапе 1 вместо CHAR(64): Hibernate 7 при `validate` не сопоставляет `bpchar` со `String` |
 | family_id | UUID | NOT NULL; индекс (семейство ротации) |
 | expires_at | TIMESTAMPTZ | NOT NULL |
 | revoked_at | TIMESTAMPTZ | |
@@ -264,6 +264,7 @@
 | first_response_breached | BOOLEAN | NOT NULL DEFAULT false |
 | sla_status | VARCHAR(10) | NOT NULL DEFAULT 'ON_TRACK', CHECK |
 | sla_paused_at | TIMESTAMPTZ | не null, пока статус WAITING_CUSTOMER |
+| sla_paused_minutes | INT | NOT NULL DEFAULT 0, CHECK >= 0 — накопленные за всё время рабочие минуты пауз (миграция V3) |
 | escalation_level | SMALLINT | NOT NULL DEFAULT 0, CHECK >= 0 |
 | reopen_count | SMALLINT | NOT NULL DEFAULT 0, CHECK >= 0 |
 | assigned_at, resolved_at, closed_at | TIMESTAMPTZ | |
@@ -489,7 +490,8 @@ Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_gro
 6. `available = close − t` (в минутах). Если `remaining ≤ available` → вернуть `t + remaining`.
 7. Иначе `remaining −= available`, `t` = начало следующего дня, шаг 2.
 Функция `businessMinutesBetween(a, b)` — аналогично, суммой пересечений с рабочими окнами (используется для паузы и отчётов).
-Применение: `first_response_due_at = add(created, policy.first_response)`, `resolution_warning_at = add(created, 0.8 × policy.resolution)`, `resolution_due_at = add(created, policy.resolution)`. При `RESUME`: `paused = businessMinutesBetween(sla_paused_at, now)`; ещё не наступившие сроки сдвигаются: `due = add(due, paused)`.
+Применение (единое правило для создания, смены приоритета и возобновления): пусть `P = tickets.sla_paused_minutes` — накопленные рабочие минуты пауз. Тогда `first_response_due_at = add(created_at, policy.first_response + P)`, `resolution_warning_at = add(created_at, round(0.8 × policy.resolution) + P)`, `resolution_due_at = add(created_at, policy.resolution + P)`. При `RESUME`: `paused = businessMinutesBetween(sla_paused_at, now)`; `sla_paused_minutes += paused`; `sla_paused_at = null`; все три срока **пересчитываются по формуле выше** (а не сдвигаются условно). Так срок, попавший внутрь окна паузы, корректно сдвигается, а смена приоритета после пауз не теряет их. Часы SLA считаются остановленными, пока обращение в `WAITING_CUSTOMER`.
+Контрольный пример (обязателен в unit-тесте и в интеграционном тесте; оба понедельник и вторник — рабочие дни): обращение создано в понедельник 10:00, политика решения 240 мин, поэтому срок решения — понедельник 14:00. В понедельник 11:00 обращение переходит в `WAITING_CUSTOMER`, во вторник 11:00 клиент отвечает и обращение возобновляется. Пауза = понедельник 11:00–18:00 (420 мин) + вторник 09:00–11:00 (120 мин) = 540 рабочих минут. Новый срок решения = `add(понедельник 10:00, 240 + 540 = 780)`: понедельник 10:00–18:00 даёт 480 мин, остаток 300 мин от вторника 09:00 — **вторник 14:00**. Проверка здравым смыслом: до паузы израсходован 1 рабочий час, остаток 3 часа от возобновления во вторник 11:00 — тоже вторник 14:00. Ожидаемое значение в тесте — эта константа, записанная вручную, а не результат вызова тестируемого кода. Старая логика в этом примере не сдвигала срок (понедельник 14:00 уже в прошлом на момент возобновления), и обращение сразу становилось просроченным.
 Тестовые примеры (обязательны в unit-тестах): пятница 17:30 + 60 мин → понедельник 09:30; день перед праздником (SHORTENED) 16:30 + 60 мин → следующий рабочий день 09:30; старт в выходной; старт до 09:00; пауза через выходные.
 
 ### Алгоритм 3. Мониторинг SLA и автоэскалация (`SlaMonitorJob`, раз в 60 с, ShedLock не нужен — один экземпляр)
@@ -534,14 +536,14 @@ Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_gro
 ## 11. REST API ticket-service (`/api/v1`, JSON)
 Документация: springdoc-openapi, Swagger UI `/swagger-ui.html`, спецификация `/v3/api-docs` (экспортируется в `docs/api/openapi.json`).
 Пагинация: `?page=0&size=20&sort=createdAt,desc` → `{content, page, size, totalElements, totalPages}`. `size` ≤ 100.
-Ошибки — RFC 9457 Problem Details: `{type, title, status, detail, instance, code, errors:[{field, message}], traceId}`. Коды: 400 `VALIDATION_ERROR`, 401 `UNAUTHORIZED`, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 409 `ILLEGAL_TRANSITION` / `CONFLICT` / `OPTIMISTIC_LOCK`, 422 `BUSINESS_RULE_VIOLATION`, 429 `TOO_MANY_REQUESTS` (вход: 5 неудачных попыток за 15 мин на e-mail), 503 `AI_UNAVAILABLE`, 500 `INTERNAL_ERROR`.
+Ошибки — RFC 9457 Problem Details: `{type, title, status, detail, instance, code, errors:[{field, message}], traceId}`. Коды: 400 `VALIDATION_ERROR`, 401 `UNAUTHORIZED`, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 409 `ILLEGAL_TRANSITION` / `CONFLICT` / `OPTIMISTIC_LOCK`, 422 `BUSINESS_RULE_VIOLATION`, 429 `TOO_MANY_REQUESTS` (вход: 5 неудачных попыток за 15 мин на e-mail), 503 `AI_UNAVAILABLE` (ИИ) и `EXTERNAL_SERVICE_UNAVAILABLE` (прочие внешние сервисы, например isdayoff), 500 `INTERNAL_ERROR`.
 
 | Метод и путь | Роли | Назначение |
 |---|---|---|
 | POST /auth/register | публично | регистрация клиента (FR-01) |
 | POST /auth/login | публично | вход: `{accessToken, expiresIn, user}` + cookie `refresh_token` (HttpOnly, SameSite=Strict, Path=/api/v1/auth) |
 | POST /auth/refresh | cookie | ротация (FR-03) |
-| POST /auth/logout | auth | отзыв |
+| POST /auth/logout | публично (по refresh-cookie) | отзыв refresh-токена; **не требует access-токена**, иначе пользователь с истёкшим access не может выйти |
 | GET /auth/me | auth | текущий пользователь |
 | GET /categories | auth | активные категории |
 | GET /support-groups | AGENT+ | группы (для эскалации) |
@@ -583,6 +585,8 @@ Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_gro
 
 ## 12. Безопасность
 - Spring Security, stateless; access JWT (HS256, секрет ≥ 256 бит из env `JWT_SECRET`, TTL 15 мин, claims: `sub`=userId, `email`, `role`); refresh — случайные 256 бит (Base64Url), в БД только SHA-256, TTL 7 дней, ротация при каждом обновлении, повторное использование → отзыв всего семейства.
+- Ротация refresh-токена атомарна: токен помечается использованным условным `UPDATE … WHERE revoked_at IS NULL`; если затронуто 0 строк (параллельный запрос уже использовал токен), это повторное использование → отзыв семейства и 401. Два одновременных `/auth/refresh` с одним токеном не могут оба получить новые токены.
+- При входе несуществующего e-mail и неверного пароля время ответа не должно различаться (для несуществующего пользователя выполняется сравнение BCrypt с фиктивным хешем).
 - BCrypt (strength 10). Блокировка пользователя → отзыв refresh-токенов; при проверке JWT пользователь со статусом BLOCKED отклоняется.
 - RBAC: `@PreAuthorize` на сервисах и контроллерах + проверки владения (клиент — только свои обращения; агент — только обращения своих групп).
 - Валидация Jakarta Bean Validation на DTO + доменные инварианты; глобальный `@RestControllerAdvice` → Problem Details; стек-трейсы наружу не отдаются.
@@ -676,3 +680,16 @@ Ant Design; светлая тема; основной цвет `#1F6FEB`; шри
 | Б 3.5 ≥2 взаимодействующих компонента, описан интеграционный сценарий | 7.1, 7.5 |
 | Б 4.3.7 Три алгоритма | раздел 8 |
 | Б 3.6.3 Запуск без среды разработки | раздел 17 |
+
+
+---
+
+## История изменений
+
+**1.1 (30.10.2026, по итогам ревью этапа 1).**
+1. §8 алгоритм 2: правило паузы SLA переписано. Формулировка 1.0 («ещё не наступившие сроки сдвигаются») при буквальном чтении относительно момента возобновления не сдвигала срок, попавший внутрь окна паузы, и обращение сразу становилось просроченным. Новое правило — пересчёт от `created_at` с накопленными минутами пауз; добавлена колонка `tickets.sla_paused_minutes` (миграция V3).
+2. §5: `ASSIGN` разрешён также из `IN_PROGRESS` и `WAITING_CUSTOMER` (статус не меняется) — без этого UC-16 «Перераспределить обращения» не работал бы для обращений в работе.
+3. §6.1: `refresh_tokens.token_hash` — `VARCHAR(64)` (принятое отклонение этапа 1).
+4. §11: код ошибки `EXTERNAL_SERVICE_UNAVAILABLE` (принятое отклонение этапа 1); `POST /auth/logout` не требует access-токена.
+5. §12: атомарная ротация refresh-токена; выравнивание времени ответа при входе.
+6. Принято как есть из этапа 1: `ASSIGN` и `ESCALATE` выполняются только выделенными эндпоинтами `/assign` и `/escalate`; на `/transitions` они возвращают 422. Порт PostgreSQL на хосте задаётся `POSTGRES_PORT`.
