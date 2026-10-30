@@ -36,3 +36,13 @@ cd backend && ./mvnw -B verify
 ```
 
 Резервная копия БД: `scripts/backup.sh`, восстановление: `scripts/restore.sh backups/<файл>.sql`.
+
+## Дымовая проверка
+
+Когда стек уже запущен (`docker compose up -d`), скрипт проходит жизненный цикл обращения под демо-учётками и печатает `PASS` или `FAIL`:
+
+```bash
+./scripts/smoke.sh
+```
+
+Нужны `curl` и `jq`. Другой адрес API: `BASE_URL=http://localhost:8081 ./scripts/smoke.sh`. Агент первой линии в демо-данных — `agent1@ticketflow.by`.

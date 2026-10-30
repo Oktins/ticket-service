@@ -47,3 +47,67 @@ curl -s http://localhost:8081/actuator/health
 - Маршрутизация, Kafka, уведомления, отчёты и UI — следующие этапы.
 - При недоступном isdayoff сроки считаются по правилу «суббота и воскресенье выходные», пока администратор не синхронизирует год.
 - Access-токен после logout живёт до истечения 15 минут; отзывается refresh-токен.
+
+## Этап 1b — Исправления по ревью этапа 1 (30.10.2026)
+
+### Сделано
+- A1. `V3__sla_paused_minutes.sql`: накопленные рабочие минуты паузы. Сроки первого ответа, предупреждения и решения считаются от `created_at` по одной формуле `длительность + P`. `applyPause` прибавляет `businessMinutesBetween` и обнуляет `sla_paused_at`. Вызов и при ручном `RESUME`, и при ответе клиента.
+- A2. `ASSIGN` из `NEW`, `ASSIGNED`, `IN_PROGRESS`, `WAITING_CUSTOMER`. Из `NEW` статус становится `ASSIGNED`, в остальных не меняется. История `STATUS_CHANGED` пишется только при реальной смене статуса.
+- A3. Ротация refresh: условный `UPDATE` `revoked_at IS NULL`. Ноль строк — повторное использование, семейство отзывается в `REQUIRES_NEW`, ответ 401.
+- A4. `POST /api/v1/auth/logout` без access-токена: отзыв по cookie, ответ 204 и очистка cookie даже без токена.
+- A5. `application-test.yml` перенесён в `src/test/resources`.
+- A6. `scripts/smoke.sh` и раздел в `README.md`.
+- B1. Ограничитель входа на Caffeine: окно 15 минут, не больше 10 000 ключей, время от внедрённого `Clock`.
+- B2. Для неизвестного e-mail выполняется BCrypt по фиктивному хешу, созданному при старте. Сообщение об ошибке прежнее.
+- B3. Ночная пересинхронизация лет, где остались дни `DEFAULT` (`ticketflow.calendar.resync-enabled`, в тестах выключено). `MANUAL` не перезаписывается.
+- B4. Кэш активных SLA-политик вынесен в `SlaPolicyProvider`, чтобы `@Cacheable` не обходился самовызовом.
+- B5. Сортировка `priority` идёт по рангу `@Formula` (CRITICAL выше HIGH, MEDIUM и LOW).
+- B6. Отдельные тесты жизненного цикла, переназначения, пользователей и справочников.
+- B7. Поиск пользователей экранирует `%`, `_` и `\` так же, как поиск обращений.
+
+### Версии
+- Без изменений относительно этапа 1.
+
+### Отклонения от SPEC
+- нет
+
+### Как проверить
+```bash
+cd backend && ./mvnw -B verify
+docker compose up --build -d
+./scripts/smoke.sh
+```
+Повторный `up --build -d` без `down -v` накатил V3 на существующую БД: схема была v2, стала v3 (`sla paused minutes`).
+
+`./mvnw -B verify`: 73 теста (72 в ticket-service, 1 в ai-assistant-service), падений нет.
+
+JaCoCo (`backend/ticket-service/target/site/jacoco`), инструкции / строки:
+- пакеты `domain`: 93,8% / 94,0%
+- пакеты `application`: 65,5% / 68,1%
+
+`grep -r "test-jwt-secret" backend/ticket-service/src/main` — пусто.
+
+Вывод `./scripts/smoke.sh`:
+```
+TicketFlow smoke http://localhost:8081
+PASS health
+PASS login client1
+PASS create ticket 19
+PASS login agent1
+PASS take
+PASS start
+PASS wait customer
+PASS client reply
+PASS auto resume
+PASS resolve
+PASS close
+PASS foreign ticket 404
+PASS illegal transition 409
+PASS bad password 401
+SMOKE OK
+```
+
+### Известные ограничения
+- Смена роли агента на другую или его блокировка не снимает членство в группах и не снимает уже назначенные обращения. Маршрутизация этапа 3 обязана выбирать только активных агентов.
+- Access-токен после выхода остаётся действительным до истечения 15 минут; отзывается refresh-токен.
+- Если isdayoff недоступен, дни `DEFAULT` остаются до ближайшей ночной пересинхронизации или ручного `POST /admin/calendar/sync`.
