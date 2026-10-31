@@ -37,7 +37,13 @@ export class ApiError extends Error {
   readonly errors: FieldError[]
   readonly traceId?: string
 
-  constructor(status: number, code: string, detail: string, errors: FieldError[] = [], traceId?: string) {
+  constructor(
+    status: number,
+    code: string,
+    detail: string,
+    errors: FieldError[] = [],
+    traceId?: string,
+  ) {
     super(detail)
     this.name = 'ApiError'
     this.status = status

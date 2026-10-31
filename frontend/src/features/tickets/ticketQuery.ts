@@ -16,7 +16,11 @@ export type TicketQuery = {
   slaStatus?: SlaStatus
 }
 
-export function readTicketQuery(params: URLSearchParams, fallbackSort: string, fallbackScope?: string): TicketQuery {
+export function readTicketQuery(
+  params: URLSearchParams,
+  fallbackSort: string,
+  fallbackScope?: string,
+): TicketQuery {
   return {
     page: numberOr(params.get('page'), 0),
     size: numberOr(params.get('size'), 20),
@@ -54,6 +58,26 @@ export function ticketRequest(query: TicketQuery) {
 
 export function isEmptyPage(page?: TicketPage) {
   return (page?.content?.length ?? 0) === 0
+}
+
+export function columnSort(sort: string, field: string): 'ascend' | 'descend' | undefined {
+  const [name, direction] = sort.split(',')
+  if (name !== field) {
+    return undefined
+  }
+  return direction === 'asc' ? 'ascend' : 'descend'
+}
+
+export function sortParam(
+  field: unknown,
+  order: 'ascend' | 'descend' | null | undefined,
+  fallback: string,
+): string | null {
+  if (typeof field !== 'string' || !order) {
+    return null
+  }
+  const value = `${field},${order === 'ascend' ? 'asc' : 'desc'}`
+  return value === fallback ? null : value
 }
 
 function numberOr(value: string | null, fallback: number) {

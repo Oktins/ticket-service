@@ -50,7 +50,12 @@ function PolicyEditor({ policy }: { policy: SlaPolicy }) {
     mutationFn: () =>
       api(`/admin/sla-policies/${policy.id}`, {
         method: 'PUT',
-        body: { name: policy.name, firstResponseMinutes: first, resolutionMinutes: resolution, active },
+        body: {
+          name: policy.name,
+          firstResponseMinutes: first,
+          resolutionMinutes: resolution,
+          active,
+        },
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sla'] }),
   })
@@ -60,7 +65,11 @@ function PolicyEditor({ policy }: { policy: SlaPolicy }) {
       <Form.Item label="Первый ответ, мин" help={hours(first)}>
         <InputNumber min={1} value={first} onChange={(value) => setFirst(value ?? 1)} />
       </Form.Item>
-      <Form.Item label="Решение, мин" validateStatus={invalid ? 'error' : ''} help={invalid ? 'Решение должно быть больше первого ответа' : hours(resolution)}>
+      <Form.Item
+        label="Решение, мин"
+        validateStatus={invalid ? 'error' : ''}
+        help={invalid ? 'Решение должно быть больше первого ответа' : hours(resolution)}
+      >
         <InputNumber min={1} value={resolution} onChange={(value) => setResolution(value ?? 1)} />
       </Form.Item>
       <Form.Item label="Активна">

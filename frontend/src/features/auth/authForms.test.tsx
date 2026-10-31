@@ -20,7 +20,11 @@ afterEach(() => {
 })
 afterAll(() => server.close())
 
-function renderAt(path: string, element: ReactElement, extra: { path: string; element: ReactElement }[] = []) {
+function renderAt(
+  path: string,
+  element: ReactElement,
+  extra: { path: string; element: ReactElement }[] = [],
+) {
   const router = createMemoryRouter([{ path, element }, ...extra], { initialEntries: [path] })
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -75,7 +79,9 @@ describe('формы входа и регистрации', () => {
       ),
     )
     const user = userEvent.setup()
-    const router = renderAt('/login', <LoginPage />, [{ path: '/queue', element: <div>Очередь агента</div> }])
+    const router = renderAt('/login', <LoginPage />, [
+      { path: '/queue', element: <div>Очередь агента</div> },
+    ])
     await user.type(screen.getByLabelText('E-mail'), 'agent@ticketflow.test')
     await user.type(screen.getByLabelText('Пароль'), 'Demo1234!')
     await user.click(screen.getByRole('button', { name: 'Войти' }))

@@ -43,7 +43,10 @@ function SettingField({ setting }: { setting: Setting }) {
   return (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
       {setting.valueType === 'BOOLEAN' ? (
-        <Switch checked={value === 'true'} onChange={(checked) => setValue(checked ? 'true' : 'false')} />
+        <Switch
+          checked={value === 'true'}
+          onChange={(checked) => setValue(checked ? 'true' : 'false')}
+        />
       ) : setting.valueType === 'INTEGER' || setting.valueType === 'DECIMAL' ? (
         <InputNumber
           value={value === '' ? null : Number(value)}

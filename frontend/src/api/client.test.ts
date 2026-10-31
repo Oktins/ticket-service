@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { api, setUnauthorizedHandler } from './client'
 import { useSession } from './session'
@@ -15,6 +15,7 @@ beforeAll(() => {
 afterEach(() => {
   server.resetHandlers()
   useSession.getState().clear()
+  setUnauthorizedHandler(() => undefined)
 })
 afterAll(() => server.close())
 
@@ -35,7 +36,13 @@ describe('api client', () => {
         if (request.headers.get('authorization') !== 'Bearer fresh') {
           return new HttpResponse(null, { status: 401 })
         }
-        return HttpResponse.json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })
+        return HttpResponse.json({
+          content: [],
+          page: 0,
+          size: 20,
+          totalElements: 0,
+          totalPages: 0,
+        })
       }),
     )
 
@@ -45,16 +52,45 @@ describe('api client', () => {
     expect(useSession.getState().accessToken).toBe('fresh')
   })
 
-  it('повторный 401 после refresh очищает сессию', async () => {
+  it('если refresh вернул 401, сессия очищается', async () => {
     useSession.setState({ accessToken: 'expired', user: { id: 1, role: 'CLIENT' } })
     server.use(
-      http.post('http://localhost:3000/api/v1/auth/refresh', () => new HttpResponse(null, { status: 401 })),
-      http.get('http://localhost:3000/api/v1/tickets', () => new HttpResponse(null, { status: 401 })),
+      http.post(
+        'http://localhost:3000/api/v1/auth/refresh',
+        () => new HttpResponse(null, { status: 401 }),
+      ),
+      http.get(
+        'http://localhost:3000/api/v1/tickets',
+        () => new HttpResponse(null, { status: 401 }),
+      ),
     )
 
     await expect(api('/tickets')).rejects.toBeInstanceOf(ApiError)
     expect(useSession.getState().accessToken).toBeNull()
     expect(useSession.getState().user).toBeNull()
+  })
+
+  it('если после успешного refresh повторный запрос снова 401, сессия завершается', async () => {
+    const left = vi.fn()
+    setUnauthorizedHandler(left)
+    useSession.setState({ accessToken: 'expired', user: { id: 1, role: 'CLIENT' } })
+    server.use(
+      http.post('http://localhost:3000/api/v1/auth/refresh', () =>
+        HttpResponse.json({
+          accessToken: 'fresh',
+          expiresIn: 900,
+          user: { id: 1, role: 'CLIENT', fullName: 'Клиент', email: 'c@ticketflow.test' },
+        }),
+      ),
+      http.get(
+        'http://localhost:3000/api/v1/tickets',
+        () => new HttpResponse(null, { status: 401 }),
+      ),
+    )
+
+    await expect(api('/tickets')).rejects.toBeInstanceOf(ApiError)
+    expect(useSession.getState().accessToken).toBeNull()
+    expect(left).toHaveBeenCalled()
   })
 
   it('разбирает Problem Details и ошибки полей', async () => {
@@ -73,9 +109,10 @@ describe('api client', () => {
       ),
     )
 
-    const error = await api('/auth/login', { method: 'POST', body: { email: 'bad', password: 'x' } }).catch(
-      (caught: unknown) => caught,
-    )
+    const error = await api('/auth/login', {
+      method: 'POST',
+      body: { email: 'bad', password: 'x' },
+    }).catch((caught: unknown) => caught)
     expect(error).toBeInstanceOf(ApiError)
     const apiError = error as ApiError
     expect(apiError.detail).toBe('Проверьте поля')

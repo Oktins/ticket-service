@@ -20,20 +20,28 @@ export function setUnauthorizedHandler(handler: (next: string) => void) {
   onUnauthorized = handler
 }
 
+function endSession() {
+  useSession.getState().clear()
+  onUnauthorized(window.location.pathname + window.location.search)
+}
+
 export async function restoreSession(): Promise<boolean> {
   return refreshSession()
 }
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const response = await send(path, options)
-  if (response.status === 401 && !path.startsWith('/auth/') && !options.retry) {
-    const restored = await refreshSession()
-    if (!restored) {
-      useSession.getState().clear()
-      onUnauthorized(window.location.pathname + window.location.search)
-      throw new ApiError(401, 'UNAUTHORIZED', 'Сессия завершена')
+  if (response.status === 401 && !path.startsWith('/auth/')) {
+    if (!options.retry) {
+      const restored = await refreshSession()
+      if (!restored) {
+        endSession()
+        throw new ApiError(401, 'UNAUTHORIZED', 'Сессия завершена')
+      }
+      return api<T>(path, { ...options, retry: true })
     }
-    return api<T>(path, { ...options, retry: true })
+    endSession()
+    throw new ApiError(401, 'UNAUTHORIZED', 'Сессия завершена')
   }
   if (!response.ok) {
     throw await toApiError(response)
@@ -126,7 +134,13 @@ async function toApiError(response: Response): Promise<ApiError> {
     status >= 500
       ? 'Сервис временно недоступен'
       : (payload.detail ?? payload.title ?? 'Запрос не выполнен')
-  return new ApiError(status, payload.code ?? 'ERROR', detail, payload.errors ?? [], payload.traceId)
+  return new ApiError(
+    status,
+    payload.code ?? 'ERROR',
+    detail,
+    payload.errors ?? [],
+    payload.traceId,
+  )
 }
 
 function toQuery(query: RequestOptions['query']): string {

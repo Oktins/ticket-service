@@ -1,4 +1,12 @@
-import type { DayType, HistoryEventType, Priority, Role, SlaStatus, TicketChannel, TicketStatus } from '../api/types'
+import type {
+  DayType,
+  HistoryEventType,
+  Priority,
+  Role,
+  SlaStatus,
+  TicketChannel,
+  TicketStatus,
+} from '../api/types'
 
 export const statusLabel: Record<TicketStatus, string> = {
   NEW: 'Новое',

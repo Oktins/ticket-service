@@ -7,7 +7,13 @@ import type { Category, Group, Keyword } from '../../api/types'
 import { queryClient } from '../../app/queryClient'
 import { LoadState } from '../../components/LoadState'
 
-type Draft = { code: string; name: string; description: string; defaultGroupId?: number; active: boolean }
+type Draft = {
+  code: string
+  name: string
+  description: string
+  defaultGroupId?: number
+  active: boolean
+}
 
 export function CategoriesPage() {
   const [editing, setEditing] = useState<Category | 'new' | null>(null)
@@ -50,7 +56,11 @@ export function CategoriesPage() {
             { title: 'Код', dataIndex: 'code' },
             { title: 'Название', dataIndex: 'name' },
             { title: 'Группа', dataIndex: 'defaultGroupName' },
-            { title: 'Активна', dataIndex: 'active', render: (active: boolean) => (active ? 'Да' : 'Нет') },
+            {
+              title: 'Активна',
+              dataIndex: 'active',
+              render: (active: boolean) => (active ? 'Да' : 'Нет'),
+            },
             {
               title: '',
               render: (_, item) => (
@@ -67,12 +77,20 @@ export function CategoriesPage() {
           ]}
         />
       </LoadState>
-      <Modal open={editing !== null} onCancel={() => setEditing(null)} footer={null} destroyOnHidden title="Категория">
+      <Modal
+        open={editing !== null}
+        onCancel={() => setEditing(null)}
+        footer={null}
+        destroyOnHidden
+        title="Категория"
+      >
         {editing ? (
           <CategoryEditor
             groups={groups.data ?? []}
             initial={editing === 'new' ? undefined : editing}
-            onSubmit={(body) => save.mutate({ id: editing === 'new' ? undefined : editing.id, body })}
+            onSubmit={(body) =>
+              save.mutate({ id: editing === 'new' ? undefined : editing.id, body })
+            }
           />
         ) : null}
       </Modal>
@@ -118,7 +136,10 @@ function CategoryEditor({
         <Input value={name} onChange={(event) => setName(event.target.value)} />
       </Form.Item>
       <Form.Item label="Описание">
-        <Input.TextArea value={description} onChange={(event) => setDescription(event.target.value)} />
+        <Input.TextArea
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+        />
       </Form.Item>
       <Form.Item label="Группа по умолчанию" required>
         <Select
@@ -143,7 +164,9 @@ function Keywords({ category, onDone }: { category: Category; onDone: () => void
     queryFn: () => api<Keyword[]>(`/admin/categories/${category.id}/keywords`),
   })
   const [rows, setRows] = useState<{ keyword: string; weight: number }[] | null>(null)
-  const list = rows ?? (query.data ?? []).map((item) => ({ keyword: item.keyword ?? '', weight: item.weight ?? 1 }))
+  const list =
+    rows ??
+    (query.data ?? []).map((item) => ({ keyword: item.keyword ?? '', weight: item.weight ?? 1 }))
   const save = useMutation({
     mutationFn: () =>
       api(`/admin/categories/${category.id}/keywords`, {
@@ -160,7 +183,11 @@ function Keywords({ category, onDone }: { category: Category; onDone: () => void
             placeholder="Слово"
             value={row.keyword}
             onChange={(event) =>
-              setRows(list.map((item, itemIndex) => (itemIndex === index ? { ...item, keyword: event.target.value } : item)))
+              setRows(
+                list.map((item, itemIndex) =>
+                  itemIndex === index ? { ...item, keyword: event.target.value } : item,
+                ),
+              )
             }
           />
           <InputNumber
@@ -168,12 +195,19 @@ function Keywords({ category, onDone }: { category: Category; onDone: () => void
             max={5}
             value={row.weight}
             onChange={(weight) =>
-              setRows(list.map((item, itemIndex) => (itemIndex === index ? { ...item, weight: weight ?? 1 } : item)))
+              setRows(
+                list.map((item, itemIndex) =>
+                  itemIndex === index ? { ...item, weight: weight ?? 1 } : item,
+                ),
+              )
             }
           />
         </Space>
       ))}
-      <Button onClick={() => setRows([...list, { keyword: '', weight: 1 }])} style={{ marginRight: 8 }}>
+      <Button
+        onClick={() => setRows([...list, { keyword: '', weight: 1 }])}
+        style={{ marginRight: 8 }}
+      >
         Добавить слово
       </Button>
       <Button type="primary" htmlType="submit" loading={save.isPending}>

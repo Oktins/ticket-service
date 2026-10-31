@@ -52,9 +52,15 @@ export function RegisterPage() {
   return (
     <Card title="Регистрация клиента" style={{ maxWidth: 480, margin: '8vh auto' }}>
       <Form layout="vertical" onFinish={form.handleSubmit(onSubmit)}>
-        {formError ? <Alert type="error" showIcon title={formError} style={{ marginBottom: 16 }} /> : null}
+        {formError ? (
+          <Alert type="error" showIcon title={formError} style={{ marginBottom: 16 }} />
+        ) : null}
         <Field label="ФИО" error={form.formState.errors.fullName?.message}>
-          <Controller name="fullName" control={form.control} render={({ field }) => <Input aria-label="ФИО" {...field} />} />
+          <Controller
+            name="fullName"
+            control={form.control}
+            render={({ field }) => <Input aria-label="ФИО" {...field} />}
+          />
         </Field>
         <Field label="E-mail" error={form.formState.errors.email?.message}>
           <Controller
@@ -64,20 +70,28 @@ export function RegisterPage() {
           />
         </Field>
         <Field label="Телефон" error={form.formState.errors.phone?.message}>
-          <Controller name="phone" control={form.control} render={({ field }) => <Input {...field} />} />
+          <Controller
+            name="phone"
+            control={form.control}
+            render={({ field }) => <Input {...field} />}
+          />
         </Field>
         <Field label="Пароль" error={form.formState.errors.password?.message}>
           <Controller
             name="password"
             control={form.control}
-            render={({ field }) => <Input.Password aria-label="Пароль" autoComplete="new-password" {...field} />}
+            render={({ field }) => (
+              <Input.Password aria-label="Пароль" autoComplete="new-password" {...field} />
+            )}
           />
         </Field>
         <Field label="Повтор пароля" error={form.formState.errors.confirm?.message}>
           <Controller
             name="confirm"
             control={form.control}
-            render={({ field }) => <Input.Password aria-label="Повтор пароля" autoComplete="new-password" {...field} />}
+            render={({ field }) => (
+              <Input.Password aria-label="Повтор пароля" autoComplete="new-password" {...field} />
+            )}
           />
         </Field>
         <Button type="primary" htmlType="submit" block loading={form.formState.isSubmitting}>

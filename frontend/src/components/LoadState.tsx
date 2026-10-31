@@ -6,6 +6,7 @@ export function LoadState({
   isError,
   isEmpty,
   emptyText,
+  errorText,
   onRetry,
   children,
 }: {
@@ -13,6 +14,7 @@ export function LoadState({
   isError: boolean
   isEmpty?: boolean
   emptyText: string
+  errorText?: string
   onRetry: () => void
   children: ReactNode
 }) {
@@ -24,7 +26,7 @@ export function LoadState({
       <Alert
         type="error"
         showIcon
-        title="Не удалось загрузить данные"
+        title={errorText ?? 'Не удалось загрузить данные'}
         action={
           <Button size="small" onClick={onRetry}>
             Повторить

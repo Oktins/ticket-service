@@ -47,7 +47,11 @@ export function GroupsPage() {
             { title: 'Название', dataIndex: 'name' },
             { title: 'Описание', dataIndex: 'description' },
             { title: 'Telegram', dataIndex: 'telegramChatId' },
-            { title: 'Активна', dataIndex: 'active', render: (active: boolean) => (active ? 'Да' : 'Нет') },
+            {
+              title: 'Активна',
+              dataIndex: 'active',
+              render: (active: boolean) => (active ? 'Да' : 'Нет'),
+            },
             {
               title: '',
               render: (_, item) => (
@@ -74,7 +78,9 @@ export function GroupsPage() {
         {editing ? (
           <GroupEditor
             initial={editing === 'new' ? undefined : editing}
-            onSubmit={(body) => save.mutate({ id: editing === 'new' ? undefined : editing.id, body })}
+            onSubmit={(body) =>
+              save.mutate({ id: editing === 'new' ? undefined : editing.id, body })
+            }
           />
         ) : null}
       </Modal>
@@ -85,7 +91,13 @@ export function GroupsPage() {
   )
 }
 
-function GroupEditor({ initial, onSubmit }: { initial?: Group; onSubmit: (body: GroupForm) => void }) {
+function GroupEditor({
+  initial,
+  onSubmit,
+}: {
+  initial?: Group
+  onSubmit: (body: GroupForm) => void
+}) {
   const [name, setName] = useState(initial?.name ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
   const [telegramChatId, setTelegram] = useState(initial?.telegramChatId ?? '')
@@ -99,7 +111,10 @@ function GroupEditor({ initial, onSubmit }: { initial?: Group; onSubmit: (body: 
         <Input value={name} onChange={(event) => setName(event.target.value)} />
       </Form.Item>
       <Form.Item label="Описание">
-        <Input.TextArea value={description} onChange={(event) => setDescription(event.target.value)} />
+        <Input.TextArea
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+        />
       </Form.Item>
       <Form.Item label="Telegram chat id">
         <Input value={telegramChatId} onChange={(event) => setTelegram(event.target.value)} />
@@ -129,7 +144,8 @@ function Members({ group }: { group: Group }) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['group-members', group.id] }),
   })
   const remove = useMutation({
-    mutationFn: (id: number) => api(`/admin/support-groups/${group.id}/members/${id}`, { method: 'DELETE' }),
+    mutationFn: (id: number) =>
+      api(`/admin/support-groups/${group.id}/members/${id}`, { method: 'DELETE' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['group-members', group.id] }),
   })
   const options = (staff.data?.content ?? []).filter(
@@ -173,7 +189,11 @@ function Members({ group }: { group: Group }) {
             {
               title: '',
               render: (_, member) => (
-                <Button size="small" danger onClick={() => member.userId && remove.mutate(member.userId)}>
+                <Button
+                  size="small"
+                  danger
+                  onClick={() => member.userId && remove.mutate(member.userId)}
+                >
                   Удалить
                 </Button>
               ),

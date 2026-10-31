@@ -64,7 +64,11 @@ export function availableActions(actor: Actor, ticket: TicketFacts): Action[] {
   if ((role === 'AGENT' || role === 'SUPERVISOR') && nonFinal.includes(status)) {
     actions.push('CLASSIFY')
   }
-  if ((author || role === 'AGENT' || role === 'SUPERVISOR') && status !== 'CLOSED' && status !== 'CANCELLED') {
+  if (
+    (author || role === 'AGENT' || role === 'SUPERVISOR') &&
+    status !== 'CLOSED' &&
+    status !== 'CANCELLED'
+  ) {
     actions.push('COMMENT')
   }
   if (author && (status === 'RESOLVED' || status === 'CLOSED') && !ticket.hasFeedback) {

@@ -6,14 +6,30 @@ import { useNavigate, useSearchParams } from 'react-router'
 
 import { api } from '../../api/client'
 import { useSession } from '../../api/session'
-import type { Category, Group, Priority, SlaStatus, TicketPage, TicketStatus, TicketSummary } from '../../api/types'
+import type {
+  Category,
+  Group,
+  Member,
+  Priority,
+  SlaStatus,
+  TicketPage,
+  TicketStatus,
+  TicketSummary,
+} from '../../api/types'
 import { queryClient } from '../../app/queryClient'
 import { LoadState } from '../../components/LoadState'
 import { SlaBadge } from '../../components/SlaBadge'
 import { StatusTag } from '../../components/StatusTag'
 import { dueHint, formatDateTime } from '../../lib/format'
-import { priorities, priorityLabel, slaLabel, slaStatuses, statuses, statusLabel } from '../../lib/labels'
-import { isEmptyPage, readTicketQuery, ticketRequest } from './ticketQuery'
+import {
+  priorities,
+  priorityLabel,
+  slaLabel,
+  slaStatuses,
+  statuses,
+  statusLabel,
+} from '../../lib/labels'
+import { columnSort, isEmptyPage, readTicketQuery, sortParam, ticketRequest } from './ticketQuery'
 
 const border: Record<string, string> = {
   ON_TRACK: '#52c41a',
@@ -88,29 +104,46 @@ export function QueuePage() {
     setParams(next)
   }
 
+  const agents = useQuery({
+    queryKey: ['group-agents', query.groupId],
+    queryFn: () => api<Member[]>(`/support-groups/${query.groupId}/members`),
+    enabled: role !== 'AGENT' && Boolean(query.groupId),
+  })
+
   const columns: TableProps<TicketSummary>['columns'] = [
-    { title: 'Номер', dataIndex: 'number' },
+    sortable('number', 'Номер'),
     { title: 'Тема', dataIndex: 'subject' },
-    { title: 'Статус', dataIndex: 'status', render: (value: TicketStatus) => <StatusTag status={value} /> },
     {
-      title: 'Приоритет',
-      dataIndex: 'priority',
+      ...sortable('status', 'Статус'),
+      render: (value: TicketStatus) => <StatusTag status={value} />,
+    },
+    {
+      ...sortable('priority', 'Приоритет'),
       render: (value: Priority) => (value ? priorityLabel[value] : '—'),
     },
     {
       title: 'SLA',
       dataIndex: 'slaStatus',
-      render: (value: SlaStatus, record) => <SlaBadge status={value} paused={Boolean(record.slaPausedAt)} />,
+      render: (value: SlaStatus, record) => (
+        <SlaBadge status={value} paused={Boolean(record.slaPausedAt)} />
+      ),
     },
     {
-      title: 'Срок решения',
-      dataIndex: 'resolutionDueAt',
+      ...sortable('resolutionDueAt', 'Срок решения'),
       render: (value: string, record) => (
         <div>
           <div>{formatDateTime(value)}</div>
-          <div>{dueHint(value, record.slaPausedAt)}</div>
+          <div>{dueHint(value, record.slaPausedAt, record.status)}</div>
         </div>
       ),
+    },
+    {
+      ...sortable('createdAt', 'Создано'),
+      render: (value: string) => formatDateTime(value),
+    },
+    {
+      ...sortable('updatedAt', 'Обновлено'),
+      render: (value: string) => formatDateTime(value),
     },
     {
       title: '',
@@ -131,6 +164,16 @@ export function QueuePage() {
         ) : null,
     },
   ]
+
+  function sortable(field: string, title: string) {
+    return {
+      title,
+      dataIndex: field,
+      key: field,
+      sorter: true,
+      sortOrder: columnSort(query.sort, field),
+    }
+  }
 
   const tabs =
     role === 'AGENT'
@@ -163,7 +206,10 @@ export function QueuePage() {
           placeholder="Приоритет"
           style={{ width: 150 }}
           value={query.priority}
-          options={priorities.map((priority) => ({ value: priority, label: priorityLabel[priority] }))}
+          options={priorities.map((priority) => ({
+            value: priority,
+            label: priorityLabel[priority],
+          }))}
           onChange={(priority) => update({ priority: priority ?? null, page: null })}
         />
         <Select
@@ -171,7 +217,10 @@ export function QueuePage() {
           placeholder="Категория"
           style={{ width: 200 }}
           value={query.categoryId}
-          options={(categories.data ?? []).map((category) => ({ value: String(category.id), label: category.name }))}
+          options={(categories.data ?? []).map((category) => ({
+            value: String(category.id),
+            label: category.name,
+          }))}
           onChange={(categoryId) => update({ categoryId: categoryId ?? null, page: null })}
         />
         {role !== 'AGENT' ? (
@@ -179,17 +228,29 @@ export function QueuePage() {
             <Select
               allowClear
               placeholder="Группа"
+              aria-label="Группа"
               style={{ width: 180 }}
               value={query.groupId}
-              options={(groups.data ?? []).map((group) => ({ value: String(group.id), label: group.name }))}
-              onChange={(groupId) => update({ groupId: groupId ?? null, page: null })}
+              options={(groups.data ?? []).map((group) => ({
+                value: String(group.id),
+                label: group.name,
+              }))}
+              onChange={(groupId) =>
+                update({ groupId: groupId ?? null, assigneeId: null, page: null })
+              }
             />
-            <Input
+            <Select
               allowClear
-              placeholder="Исполнитель, id"
-              style={{ width: 160 }}
+              disabled={!query.groupId}
+              placeholder={query.groupId ? 'Исполнитель' : 'Сначала выберите группу'}
+              style={{ width: 240 }}
+              aria-label="Исполнитель"
               value={query.assigneeId}
-              onChange={(event) => update({ assigneeId: event.target.value || null, page: null })}
+              options={(agents.data ?? []).map((agent) => ({
+                value: String(agent.userId),
+                label: agent.fullName,
+              }))}
+              onChange={(assigneeId) => update({ assigneeId: assigneeId ?? null, page: null })}
             />
             <Select
               allowClear
@@ -232,9 +293,15 @@ export function QueuePage() {
             pageSize: tickets.data?.size ?? 20,
             total: tickets.data?.totalElements ?? 0,
           }}
-          onChange={(pagination) =>
-            update({ page: String((pagination.current ?? 1) - 1), size: String(pagination.pageSize ?? 20) })
-          }
+          onChange={(pagination, filters, sorter) => {
+            void filters
+            const one = Array.isArray(sorter) ? sorter[0] : sorter
+            update({
+              page: String((pagination.current ?? 1) - 1),
+              size: String(pagination.pageSize ?? query.size),
+              sort: sortParam(one?.columnKey ?? one?.field, one?.order, 'resolutionDueAt,asc'),
+            })
+          }}
         />
       </LoadState>
     </>

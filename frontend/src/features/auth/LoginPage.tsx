@@ -44,7 +44,9 @@ export function LoginPage() {
   return (
     <Card title="Вход в TicketFlow" style={{ maxWidth: 420, margin: '12vh auto' }}>
       <Form layout="vertical" onFinish={form.handleSubmit(onSubmit)}>
-        {formError ? <Alert type="error" showIcon title={formError} style={{ marginBottom: 16 }} /> : null}
+        {formError ? (
+          <Alert type="error" showIcon title={formError} style={{ marginBottom: 16 }} />
+        ) : null}
         <Form.Item
           label="E-mail"
           validateStatus={form.formState.errors.email ? 'error' : ''}

@@ -3,6 +3,21 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor',
+              test: /node_modules/,
+              maxSize: 450_000,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     proxy: {
       '/api': {
@@ -10,9 +25,6 @@ export default defineConfig({
         changeOrigin: true,
       },
     },
-  },
-  build: {
-    chunkSizeWarningLimit: 2000,
   },
   test: {
     environment: 'jsdom',

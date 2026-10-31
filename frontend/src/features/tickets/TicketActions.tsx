@@ -15,7 +15,7 @@ const label: Partial<Record<Action, string>> = {
   START: 'Начать работу',
   WAIT_CUSTOMER: 'Запросить информацию',
   RESOLVE: 'Решить',
-  RESUME: 'Вернуть в работу',
+  RESUME: 'Возобновить',
   ESCALATE: 'Эскалировать',
   REASSIGN: 'Переназначить',
   CLOSE: 'Подтвердить решение',
@@ -52,7 +52,6 @@ export function TicketActions({ details }: { details: TicketDetails }) {
         .map((action) => (
           <ActionButton key={action} action={action} details={details} />
         ))}
-      {actions.includes('COMMENT') ? <CommentBox ticketId={card.id} staff={user?.role !== 'CLIENT'} /> : null}
     </Space>
   )
 }
@@ -89,7 +88,13 @@ function ActionButton({ action, details }: { action: Action; details: TicketDeta
   return (
     <>
       <Button onClick={() => setOpen(true)}>{label[action]}</Button>
-      <Modal title={label[action]} open={open} onCancel={() => setOpen(false)} footer={null} destroyOnHidden>
+      <Modal
+        title={label[action]}
+        open={open}
+        onCancel={() => setOpen(false)}
+        footer={null}
+        destroyOnHidden
+      >
         <ActionForm
           action={action}
           details={details}
@@ -176,7 +181,13 @@ function ActionForm({
       await onDone()
     },
   })
-  const needsText = action === 'WAIT_CUSTOMER' || action === 'RESOLVE' || action === 'REOPEN' || action === 'CANCEL' || action === 'ESCALATE' || action === 'CLASSIFY'
+  const needsText =
+    action === 'WAIT_CUSTOMER' ||
+    action === 'RESOLVE' ||
+    action === 'REOPEN' ||
+    action === 'CANCEL' ||
+    action === 'ESCALATE' ||
+    action === 'CLASSIFY'
   const disabled =
     (needsText && text.trim().length === 0) ||
     (action === 'ESCALATE' && (groupId == null || groupId === card.groupId)) ||
@@ -198,7 +209,10 @@ function ActionForm({
         <Form.Item label="Агент">
           <Select
             value={assigneeId ?? undefined}
-            options={(agents.data ?? []).map((agent) => ({ value: agent.userId, label: agent.fullName }))}
+            options={(agents.data ?? []).map((agent) => ({
+              value: agent.userId,
+              label: agent.fullName,
+            }))}
             onChange={setAssigneeId}
           />
         </Form.Item>
@@ -209,7 +223,10 @@ function ActionForm({
             <Select
               allowClear
               value={categoryId}
-              options={(categories.data ?? []).map((category) => ({ value: category.id, label: category.name }))}
+              options={(categories.data ?? []).map((category) => ({
+                value: category.id,
+                label: category.name,
+              }))}
               onChange={setCategoryId}
             />
           </Form.Item>
@@ -230,7 +247,11 @@ function ActionForm({
       ) : null}
       {action !== 'REASSIGN' ? (
         <Form.Item label={action === 'RATE' ? 'Комментарий' : 'Комментарий или причина'}>
-          <Input.TextArea value={text} maxLength={action === 'RATE' ? 1000 : 5000} onChange={(event) => setText(event.target.value)} />
+          <Input.TextArea
+            value={text}
+            maxLength={action === 'RATE' ? 1000 : 5000}
+            onChange={(event) => setText(event.target.value)}
+          />
         </Form.Item>
       ) : null}
       <Button type="primary" htmlType="submit" disabled={disabled} loading={submit.isPending}>
@@ -240,7 +261,7 @@ function ActionForm({
   )
 }
 
-function CommentBox({ ticketId, staff }: { ticketId: number; staff: boolean }) {
+export function CommentBox({ ticketId, staff }: { ticketId: number; staff: boolean }) {
   const [body, setBody] = useState('')
   const [internal, setInternal] = useState(false)
   const send = useMutation({
@@ -258,10 +279,17 @@ function CommentBox({ ticketId, staff }: { ticketId: number; staff: boolean }) {
   })
   return (
     <Form layout="vertical" style={{ width: '100%' }} onFinish={() => send.mutate()}>
-      <Input.TextArea rows={3} value={body} onChange={(event) => setBody(event.target.value)} placeholder="Сообщение" />
+      <Input.TextArea
+        rows={3}
+        value={body}
+        aria-label="Сообщение"
+        onChange={(event) => setBody(event.target.value)}
+        placeholder="Сообщение"
+      />
       {staff ? (
         <div style={{ margin: '8px 0' }}>
-          <Switch checked={internal} onChange={setInternal} /> {internal ? 'Внутренний' : 'Публичный'}
+          <Switch checked={internal} onChange={setInternal} />{' '}
+          {internal ? 'Внутренний' : 'Публичный'}
         </div>
       ) : null}
       <Button htmlType="submit" disabled={body.trim().length === 0} loading={send.isPending}>

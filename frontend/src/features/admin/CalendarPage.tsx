@@ -31,10 +31,14 @@ export function CalendarPage() {
     },
     onError: (error) => {
       if (error instanceof ApiError && error.code === 'EXTERNAL_SERVICE_UNAVAILABLE') {
-        setSyncError('Внешний календарь недоступен. Действуют правила по умолчанию: суббота и воскресенье — выходные.')
+        setSyncError(
+          'Внешний календарь недоступен. Действуют правила по умолчанию: суббота и воскресенье — выходные.',
+        )
         return
       }
-      setSyncError(error instanceof ApiError ? error.detail : 'Не удалось синхронизировать календарь')
+      setSyncError(
+        error instanceof ApiError ? error.detail : 'Не удалось синхронизировать календарь',
+      )
     },
   })
   const override = useMutation({
@@ -60,7 +64,9 @@ export function CalendarPage() {
           Синхронизировать год
         </Button>
       </Space>
-      {syncError ? <Alert type="warning" showIcon title={syncError} style={{ marginBottom: 16 }} /> : null}
+      {syncError ? (
+        <Alert type="warning" showIcon title={syncError} style={{ marginBottom: 16 }} />
+      ) : null}
       <LoadState
         isLoading={days.isLoading}
         isError={days.isError}
@@ -79,10 +85,16 @@ export function CalendarPage() {
         onCancel={() => setPicked(null)}
         footer={null}
       >
-        <Typography.Paragraph>Сейчас: {picked?.dayType ? dayTypeLabel[picked.dayType] : '—'}</Typography.Paragraph>
+        <Typography.Paragraph>
+          Сейчас: {picked?.dayType ? dayTypeLabel[picked.dayType] : '—'}
+        </Typography.Paragraph>
         <Space>
           {(Object.keys(dayTypeLabel) as DayType[]).map((dayType) => (
-            <Button key={dayType} onClick={() => override.mutate(dayType)} loading={override.isPending}>
+            <Button
+              key={dayType}
+              onClick={() => override.mutate(dayType)}
+              loading={override.isPending}
+            >
               {dayTypeLabel[dayType]}
             </Button>
           ))}
@@ -114,7 +126,10 @@ function Month({
           const day = byDate.get(date)
           const type = day?.dayType ?? 'WORKING'
           return (
-            <Tooltip key={date} title={`${dayTypeLabel[type]}. ${calendarSourceLabel[day?.source ?? ''] ?? day?.source ?? ''}`}>
+            <Tooltip
+              key={date}
+              title={`${dayTypeLabel[type]}. ${calendarSourceLabel[day?.source ?? ''] ?? day?.source ?? ''}`}
+            >
               <button
                 type="button"
                 onClick={() => day && onPick(day)}

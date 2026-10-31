@@ -8,15 +8,37 @@ const client = (id = 4): Actor => ({ id, role: 'CLIENT', groupIds: [] })
 const admin: Actor = { id: 1, role: 'ADMIN', groupIds: [] }
 
 function ticket(patch: TicketFacts): TicketFacts {
-  return { status: 'NEW', clientId: 4, assigneeId: undefined, groupId: 3, hasFeedback: false, ...patch }
+  return {
+    status: 'NEW',
+    clientId: 4,
+    assigneeId: undefined,
+    groupId: 3,
+    hasFeedback: false,
+    ...patch,
+  }
 }
 
 describe('availableActions', () => {
   const cases: Array<[string, Actor, TicketFacts, string[]]> = [
     ['клиент-автор, новое', client(), ticket({ status: 'NEW' }), ['CANCEL', 'COMMENT']],
-    ['клиент-автор, назначено', client(), ticket({ status: 'ASSIGNED', assigneeId: 7 }), ['CANCEL', 'COMMENT']],
-    ['клиент-автор, в работе', client(), ticket({ status: 'IN_PROGRESS', assigneeId: 7 }), ['COMMENT']],
-    ['клиент-автор, ждём клиента', client(), ticket({ status: 'WAITING_CUSTOMER', assigneeId: 7 }), ['COMMENT']],
+    [
+      'клиент-автор, назначено',
+      client(),
+      ticket({ status: 'ASSIGNED', assigneeId: 7 }),
+      ['CANCEL', 'COMMENT'],
+    ],
+    [
+      'клиент-автор, в работе',
+      client(),
+      ticket({ status: 'IN_PROGRESS', assigneeId: 7 }),
+      ['COMMENT'],
+    ],
+    [
+      'клиент-автор, ждём клиента',
+      client(),
+      ticket({ status: 'WAITING_CUSTOMER', assigneeId: 7 }),
+      ['COMMENT'],
+    ],
     [
       'клиент-автор, решено без оценки',
       client(),
@@ -29,7 +51,12 @@ describe('availableActions', () => {
       ticket({ status: 'RESOLVED', assigneeId: 7, hasFeedback: true }),
       ['CLOSE', 'REOPEN', 'COMMENT'],
     ],
-    ['клиент-автор, закрыто без оценки', client(), ticket({ status: 'CLOSED', assigneeId: 7 }), ['RATE']],
+    [
+      'клиент-автор, закрыто без оценки',
+      client(),
+      ticket({ status: 'CLOSED', assigneeId: 7 }),
+      ['RATE'],
+    ],
     [
       'клиент-автор, закрыто с оценкой',
       client(),
@@ -38,12 +65,7 @@ describe('availableActions', () => {
     ],
     ['клиент-автор, отменено', client(), ticket({ status: 'CANCELLED' }), []],
     ['чужой клиент', client(9), ticket({ status: 'NEW', clientId: 4 }), []],
-    [
-      'агент группы, новое',
-      agent(),
-      ticket({ status: 'NEW' }),
-      ['TAKE', 'CLASSIFY', 'COMMENT'],
-    ],
+    ['агент группы, новое', agent(), ticket({ status: 'NEW' }), ['TAKE', 'CLASSIFY', 'COMMENT']],
     [
       'агент не из группы, новое',
       agent(7, [9]),
@@ -107,7 +129,12 @@ describe('availableActions', () => {
       ticket({ status: 'ASSIGNED', assigneeId: 7 }),
       ['START', 'ESCALATE', 'REASSIGN', 'CLASSIFY', 'COMMENT'],
     ],
-    ['руководитель, решено', supervisor(), ticket({ status: 'RESOLVED', assigneeId: 7 }), ['COMMENT']],
+    [
+      'руководитель, решено',
+      supervisor(),
+      ticket({ status: 'RESOLVED', assigneeId: 7 }),
+      ['COMMENT'],
+    ],
     ['руководитель, закрыто', supervisor(), ticket({ status: 'CLOSED' }), []],
     ['руководитель, отменено', supervisor(), ticket({ status: 'CANCELLED' }), []],
   ]
@@ -117,7 +144,15 @@ describe('availableActions', () => {
   })
 
   it('администратор не получает действий ни в одном статусе', () => {
-    for (const status of ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'WAITING_CUSTOMER', 'RESOLVED', 'CLOSED', 'CANCELLED'] as const) {
+    for (const status of [
+      'NEW',
+      'ASSIGNED',
+      'IN_PROGRESS',
+      'WAITING_CUSTOMER',
+      'RESOLVED',
+      'CLOSED',
+      'CANCELLED',
+    ] as const) {
       expect(availableActions(admin, ticket({ status, assigneeId: 1 }))).toEqual([])
     }
   })

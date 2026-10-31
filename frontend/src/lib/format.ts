@@ -23,8 +23,17 @@ export function formatDate(value?: string | null): string {
   return dayjs(value).tz(MINSK).format('DD.MM.YYYY')
 }
 
+const finished = new Set(['RESOLVED', 'CLOSED', 'CANCELLED'])
+
 /** Относительный срок. Цвет SLA сюда не входит: его даёт только slaStatus. */
-export function dueHint(due?: string | null, pausedAt?: string | null): string {
+export function dueHint(
+  due?: string | null,
+  pausedAt?: string | null,
+  status?: string | null,
+): string {
+  if (status && finished.has(status)) {
+    return '—'
+  }
   if (pausedAt) {
     return 'Пауза: ждём клиента'
   }

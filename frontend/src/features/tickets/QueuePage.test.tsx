@@ -27,14 +27,22 @@ describe('очередь', () => {
       http.get('*/api/v1/categories', () => HttpResponse.json([])),
       http.get('*/api/v1/tickets', ({ request }) => {
         seen.push(request.url)
-        return HttpResponse.json({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })
+        return HttpResponse.json({
+          content: [],
+          page: 0,
+          size: 20,
+          totalElements: 0,
+          totalPages: 0,
+        })
       }),
     )
     const router = createMemoryRouter([{ path: '/queue', element: <QueuePage /> }], {
       initialEntries: ['/queue?scope=group&status=NEW&status=ASSIGNED'],
     })
     render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
         <RouterProvider router={router} />
       </QueryClientProvider>,
     )

@@ -59,7 +59,10 @@ export function UsersPage() {
   })
   const update = useMutation({
     mutationFn: (user: UserAdmin & { fullName: string; role: 'AGENT' | 'SUPERVISOR' | 'ADMIN' }) =>
-      api(`/admin/users/${user.id}`, { method: 'PATCH', body: { fullName: user.fullName, role: user.role } }),
+      api(`/admin/users/${user.id}`, {
+        method: 'PATCH',
+        body: { fullName: user.fullName, role: user.role },
+      }),
     onSuccess: async () => {
       setEditing(null)
       await queryClient.invalidateQueries({ queryKey: ['admin-users'] })
@@ -67,14 +70,20 @@ export function UsersPage() {
   })
   const block = useMutation({
     mutationFn: (user: UserAdmin) =>
-      api(`/admin/users/${user.id}/${user.status === 'BLOCKED' ? 'unblock' : 'block'}`, { method: 'POST' }),
+      api(`/admin/users/${user.id}/${user.status === 'BLOCKED' ? 'unblock' : 'block'}`, {
+        method: 'POST',
+      }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin-users'] }),
   })
 
   return (
     <>
       <Space style={{ marginBottom: 16 }}>
-        <Input.Search value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Поиск" />
+        <Input.Search
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="Поиск"
+        />
         <Button type="primary" onClick={() => setOpen(true)}>
           Создать сотрудника
         </Button>
@@ -93,16 +102,21 @@ export function UsersPage() {
             current: page + 1,
             total: users.data?.totalElements ?? 0,
             pageSize: 20,
-            onChange: (next) => setParams((prev) => {
-              const value = new URLSearchParams(prev)
-              value.set('page', String(next - 1))
-              return value
-            }),
+            onChange: (next) =>
+              setParams((prev) => {
+                const value = new URLSearchParams(prev)
+                value.set('page', String(next - 1))
+                return value
+              }),
           }}
           columns={[
             { title: 'ФИО', dataIndex: 'fullName' },
             { title: 'E-mail', dataIndex: 'email' },
-            { title: 'Роль', dataIndex: 'role', render: (role) => (role ? roleLabel[role as keyof typeof roleLabel] : '—') },
+            {
+              title: 'Роль',
+              dataIndex: 'role',
+              render: (role) => (role ? roleLabel[role as keyof typeof roleLabel] : '—'),
+            },
             { title: 'Статус', dataIndex: 'status' },
             {
               title: '',
@@ -115,7 +129,11 @@ export function UsersPage() {
                   ) : null}
                   {user.id !== me?.id ? (
                     <Popconfirm
-                      title={user.status === 'BLOCKED' ? 'Разблокировать пользователя?' : 'Заблокировать пользователя?'}
+                      title={
+                        user.status === 'BLOCKED'
+                          ? 'Разблокировать пользователя?'
+                          : 'Заблокировать пользователя?'
+                      }
                       onConfirm={() => block.mutate(user)}
                     >
                       <Button size="small" danger={user.status !== 'BLOCKED'}>
@@ -129,7 +147,13 @@ export function UsersPage() {
           ]}
         />
       </LoadState>
-      <Modal title="Новый сотрудник" open={open} onCancel={() => setOpen(false)} footer={null} destroyOnHidden>
+      <Modal
+        title="Новый сотрудник"
+        open={open}
+        onCancel={() => setOpen(false)}
+        footer={null}
+        destroyOnHidden
+      >
         <Form
           layout="vertical"
           onFinish={form.handleSubmit(async (values) => {
@@ -173,7 +197,13 @@ export function UsersPage() {
           </Button>
         </Form>
       </Modal>
-      <Modal title="Сотрудник" open={editing !== null} onCancel={() => setEditing(null)} footer={null} destroyOnHidden>
+      <Modal
+        title="Сотрудник"
+        open={editing !== null}
+        onCancel={() => setEditing(null)}
+        footer={null}
+        destroyOnHidden
+      >
         {editing ? (
           <EditEmployee
             user={editing}

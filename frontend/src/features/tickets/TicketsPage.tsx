@@ -9,9 +9,9 @@ import { api } from '../../api/client'
 import type { Category, Priority, TicketPage, TicketStatus, TicketSummary } from '../../api/types'
 import { LoadState } from '../../components/LoadState'
 import { StatusTag } from '../../components/StatusTag'
-import { endOfMinskDay, formatDateTime, startOfMinskDay } from '../../lib/format'
+import { dueHint, endOfMinskDay, formatDateTime, startOfMinskDay } from '../../lib/format'
 import { priorities, priorityLabel, statuses, statusLabel } from '../../lib/labels'
-import { isEmptyPage, readTicketQuery, ticketRequest } from './ticketQuery'
+import { columnSort, isEmptyPage, readTicketQuery, sortParam, ticketRequest } from './ticketQuery'
 
 export function TicketsPage() {
   const [params, setParams] = useSearchParams()
@@ -72,19 +72,45 @@ export function TicketsPage() {
   }
 
   const columns: TableProps<TicketSummary>['columns'] = [
-    { title: 'Номер', dataIndex: 'number', sorter: true },
+    sortable('number', 'Номер'),
     { title: 'Тема', dataIndex: 'subject' },
     { title: 'Категория', dataIndex: 'categoryName', render: (value) => value || '—' },
-    { title: 'Статус', dataIndex: 'status', render: (value: TicketStatus) => <StatusTag status={value} /> },
     {
-      title: 'Приоритет',
-      dataIndex: 'priority',
-      sorter: true,
+      ...sortable('status', 'Статус'),
+      render: (value: TicketStatus) => <StatusTag status={value} />,
+    },
+    {
+      ...sortable('priority', 'Приоритет'),
       render: (value: Priority) => (value ? priorityLabel[value] : '—'),
     },
-    { title: 'Создано', dataIndex: 'createdAt', sorter: true, render: (value: string) => formatDateTime(value) },
-    { title: 'Обновлено', dataIndex: 'updatedAt', sorter: true, render: (value: string) => formatDateTime(value) },
+    {
+      ...sortable('resolutionDueAt', 'Срок решения'),
+      render: (value: string, record) => (
+        <div>
+          <div>{formatDateTime(value)}</div>
+          <div>{dueHint(value, record.slaPausedAt, record.status)}</div>
+        </div>
+      ),
+    },
+    {
+      ...sortable('createdAt', 'Создано'),
+      render: (value: string) => formatDateTime(value),
+    },
+    {
+      ...sortable('updatedAt', 'Обновлено'),
+      render: (value: string) => formatDateTime(value),
+    },
   ]
+
+  function sortable(field: string, title: string) {
+    return {
+      title,
+      dataIndex: field,
+      key: field,
+      sorter: true,
+      sortOrder: columnSort(query.sort, field),
+    }
+  }
 
   return (
     <>
@@ -103,7 +129,10 @@ export function TicketsPage() {
           placeholder="Приоритет"
           style={{ width: 160 }}
           value={query.priority}
-          options={priorities.map((priority) => ({ value: priority, label: priorityLabel[priority] }))}
+          options={priorities.map((priority) => ({
+            value: priority,
+            label: priorityLabel[priority],
+          }))}
           onChange={(priority) => update({ priority: priority ?? null, page: null })}
         />
         <Select
@@ -150,7 +179,10 @@ export function TicketsPage() {
           rowKey="id"
           columns={columns}
           dataSource={tickets.data?.content ?? []}
-          onRow={(record) => ({ onClick: () => navigate(`/tickets/${record.id}`), style: { cursor: 'pointer' } })}
+          onRow={(record) => ({
+            onClick: () => navigate(`/tickets/${record.id}`),
+            style: { cursor: 'pointer' },
+          })}
           pagination={{
             current: (tickets.data?.page ?? 0) + 1,
             pageSize: tickets.data?.size ?? query.size,
@@ -160,12 +192,10 @@ export function TicketsPage() {
           onChange={(pagination, filters, sorter) => {
             void filters
             const one = Array.isArray(sorter) ? sorter[0] : sorter
-            const field = typeof one?.field === 'string' ? one.field : undefined
-            const sort = field && one?.order ? `${field},${one.order === 'ascend' ? 'asc' : 'desc'}` : null
             update({
               page: pagination.current ? String(pagination.current - 1) : '0',
               size: pagination.pageSize ? String(pagination.pageSize) : null,
-              sort,
+              sort: sortParam(one?.columnKey ?? one?.field, one?.order, 'createdAt,desc'),
             })
           }}
         />

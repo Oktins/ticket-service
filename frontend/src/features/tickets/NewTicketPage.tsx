@@ -72,6 +72,7 @@ export function NewTicketPage() {
         <Form.Item label="Категория">
           <Select
             value={categoryId || undefined}
+            aria-label="Категория"
             placeholder="Определить автоматически"
             allowClear
             options={(categories.data ?? []).map((category) => ({

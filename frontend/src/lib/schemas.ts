@@ -39,7 +39,11 @@ export const registerSchema = z
   })
 
 export const createTicketSchema = z.object({
-  subject: z.string().trim().min(5, 'Тема от 5 до 200 символов').max(200, 'Тема от 5 до 200 символов'),
+  subject: z
+    .string()
+    .trim()
+    .min(5, 'Тема от 5 до 200 символов')
+    .max(200, 'Тема от 5 до 200 символов'),
   description: z
     .string()
     .trim()
