@@ -1,4 +1,6 @@
-# AGENTS.md — правила для ИИ-агента (Cursor), разрабатывающего TicketFlow
+# AGENTS.md — правила для ИИ-агента, разрабатывающего TicketFlow
+
+> С 31.10.2026 агент — Claude Code (см. также `CLAUDE.md`). Этапы 1–2b выполнены Cursor; каталог `.cursor/` больше не используется.
 
 ## Контекст
 Это курсовой проект студента БГУИР по дисциплине «Интегрированные информационные системы и компоненты».
@@ -32,7 +34,7 @@
 | Кэш | Spring Cache + Caffeine |
 | Наблюдаемость | Actuator, Micrometer (Prometheus registry), Micrometer Tracing, structured logging (ECS) |
 | Тесты | JUnit 5, Mockito, AssertJ, Testcontainers 2.x (PostgreSQL, Kafka), WireMock, Awaitility, JaCoCo |
-| Frontend | React 19 + TypeScript (strict) + Vite; React Router; TanStack Query (серверное состояние); Zustand (сессия и UI-состояние); React Hook Form + Zod; Ant Design (актуальная мажорная версия под React 19) + `@ant-design/icons`; Recharts; axios; dayjs (локаль ru); Vitest + React Testing Library; ESLint + Prettier |
+| Frontend | React 19 + TypeScript (strict) + Vite; React Router; TanStack Query (серверное состояние); Zustand (сессия и UI-состояние); React Hook Form + Zod; Ant Design 6 + `@ant-design/icons`; Recharts (этап 4); клиент API на `fetch` (без axios); типы API генерируются `openapi-typescript`; dayjs (локаль ru, часовой пояс Europe/Minsk); Vitest + React Testing Library + msw; Playwright (e2e); ESLint + Prettier |
 | Инфраструктура | Docker, Docker Compose, nginx (раздача SPA + proxy `/api`), Prometheus, Grafana, Kafka UI (`ghcr.io/kafbat/kafka-ui`), GitHub Actions |
 
 Точные использованные версии всех ключевых зависимостей фиксируй в `DEV_NOTES.md` → «Версии» (это требование задания: в ПЗ указываются фактические версии).
@@ -95,8 +97,8 @@ ticket-service — **модульный монолит**. Модули — по�
 - JaCoCo подключён в parent pom; отчёт формируется на `verify`.
 
 ## Frontend
-- Структура: `src/app` (роутер, провайдеры, layout), `src/pages/<role>/...`, `src/features/<feature>` (компоненты, хуки, api), `src/shared` (api-клиент, ui, lib, types).
-- API-клиент: axios-инстанс с `baseURL=/api/v1`, interceptor добавляет access-токен (хранится в памяти, Zustand); при 401 — один вызов `/auth/refresh` (cookie) и повтор запроса; при неудаче — выход.
+- Структура (фактическая, после этапа 2): `src/app` (роутер, провайдеры, layout, страницы 403/404), `src/api` (клиент `client.ts`, сессия, сгенерированный `schema.d.ts`, типы), `src/features/<область>` (`auth`, `tickets`, `admin`; новые области — отдельными папками), `src/components` (общие), `src/lib` (форматирование, метки, правила, `availableActions`), `e2e/` (Playwright).
+- API-клиент: `fetch` с базой `/api/v1`; access-токен только в памяти (Zustand, без persist); при 401 — один общий `/auth/refresh` на пачку запросов, между вкладками сериализуется через Web Locks; повторный 401 — выход. Тестовых крючков в боевом коде нет.
 - Защищённые маршруты по ролям; меню зависит от роли.
 - Все тексты интерфейса — на русском; даты — `DD.MM.YYYY HH:mm`.
 - Схемы Zod повторяют ограничения backend.

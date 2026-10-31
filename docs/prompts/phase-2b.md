@@ -50,3 +50,21 @@
 3. `docker compose up --build -d`, затем `cd frontend && npm run e2e` — оба теста зелёные; в `docs/screenshots/` лежат все 17 скриншотов, и ты открыл хотя бы несколько и убедился, что на них нормальные экраны, а не пустые состояния или ошибки.
 4. `docs/DEV_NOTES.md`: раздел «Этап 2b» (что сделано, найденные дефекты, как запускать e2e, список скриншотов, выводы команд). `README.md`: запуск e2e и учётные записи. `docs/ROADMAP.md`: строка 2b.
 5. Тег `phase-2b`. В итоговом сообщении перечисли отклонения и всё, что не успел.
+
+
+---
+
+## Продолжение этапа 2b (передача Claude Code, 31.10.2026)
+
+Cursor успел закоммитить блок A (`f724fa9 fix(frontend): address the phase 2 interface review`). Ревью блока A: принят, на этом коммите `npm run lint` (ESLint + Prettier), `npm run typecheck`, 43 теста и сборка без предупреждения о размере чанка проходят.
+
+Блок B начат, но **не закоммичен и не доведён**: в рабочем дереве лежат `frontend/playwright.config.ts`, `frontend/e2e/{lifecycle,access}.spec.ts`, `frontend/e2e/support.ts` и правки в `package.json`, `tsconfig.json`, `vite.config.ts`, `session.ts`, `ForbiddenPage.tsx`, `UsersPage.tsx`, `NewTicketPage.tsx`, `TicketActions.tsx`. e2e ни разу не запускался, скриншотов нет. Начни с `git status` и `git diff`, разберись в этих правках и доведи блок B и C.
+
+Что сломано в рабочем дереве (проверено архитектором):
+1. `npm run typecheck` падает: `e2e/support.ts` и `playwright.config.ts` используют `node:fs/promises`, `node:path`, `process`, а типов Node нет. Сделай отдельный `tsconfig.e2e.json` (типы `node` и Playwright) для `e2e/` и `playwright.config.ts`; основной `tsconfig.json` для `src` оставь без типов Node. Скрипт `typecheck` проверяет оба. Добавь `@types/node` в `devDependencies` с точной версией.
+2. `npm run lint` падает на Prettier: `e2e/lifecycle.spec.ts` не отформатирован.
+3. `npm test` падает: `src/app/guards.test.tsx` ждёт старый заголовок страницы 403, а в `ForbiddenPage.tsx` он изменён на «Нет доступа». Поправь тест (заголовок «Нет доступа» оставь).
+4. **В боевом коде появился тестовый крючок** `window.__ticketflowExpireAccess` (`src/api/session.ts`). В production-сборке его быть не должно. Убери его и в `access.spec.ts` моделируй просроченный access-токен средствами Playwright: в каждой из двух страниц одного контекста `page.route` один раз отвечает 401 на первый запрос к `/api/v1/tickets`, затем обе страницы одновременно перезагружают список. Проверь, что обе страницы остались авторизованы (не ушли на `/login`) и что запросы `/api/v1/auth/refresh` (считай через `context.on('request')`) не пересеклись по времени (сериализация через Web Locks) и все завершились 200.
+5. Пересобери стек перед e2e (`docker compose up --build -d`), иначе nginx отдаёт старую сборку фронтенда.
+
+Дальше — пункты B3–B6 и C исходного задания без изменений: прогон `npm run e2e` до зелёного, 17 скриншотов в `docs/screenshots/` (открой их и убедись, что экраны осмысленные), исправление найденных дефектов приложения без обхода тестов, раздел «Этап 2b» в `docs/DEV_NOTES.md`, README, тег `phase-2b`.
