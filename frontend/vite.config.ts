@@ -7,12 +7,14 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         codeSplitting: {
+          includeDependenciesRecursively: false,
+          // Группы по пакетам: дробление одного vendor-чанка по maxSize разрывало
+          // циклические зависимости antd и ломало порядок инициализации модулей.
           groups: [
-            {
-              name: 'vendor',
-              test: /node_modules/,
-              maxSize: 450_000,
-            },
+            { name: 'react', test: /node_modules\/(react|react-dom|react-router|scheduler)\// },
+            { name: 'rc', test: /node_modules\/(@rc-component|rc-[^/]+)\// },
+            { name: 'ant-design', test: /node_modules\/@ant-design\// },
+            { name: 'vendor', test: /node_modules\/(?!antd\/)/ },
           ],
         },
       },
@@ -29,6 +31,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
+    include: ['src/**/*.{test,spec}.{ts,tsx}'],
     passWithNoTests: true,
   },
 })

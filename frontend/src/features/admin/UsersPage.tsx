@@ -11,7 +11,7 @@ import { LoadState } from '../../components/LoadState'
 import { applyApiErrors, applyZodError } from '../../lib/formErrors'
 import { roleLabel } from '../../lib/labels'
 import { employeeSchema, type EmployeeValues } from '../../lib/schemas'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 
 export function UsersPage() {
   const me = useSession((state) => state.user)
@@ -170,16 +170,29 @@ export function UsersPage() {
           })}
         >
           <Form.Item label="ФИО" help={form.formState.errors.fullName?.message}>
-            <Input {...form.register('fullName')} />
+            <Controller
+              name="fullName"
+              control={form.control}
+              render={({ field }) => <Input aria-label="ФИО" {...field} />}
+            />
           </Form.Item>
           <Form.Item label="E-mail" help={form.formState.errors.email?.message}>
-            <Input {...form.register('email')} />
+            <Controller
+              name="email"
+              control={form.control}
+              render={({ field }) => <Input aria-label="E-mail" {...field} />}
+            />
           </Form.Item>
           <Form.Item label="Пароль" help={form.formState.errors.password?.message}>
-            <Input.Password {...form.register('password')} />
+            <Controller
+              name="password"
+              control={form.control}
+              render={({ field }) => <Input.Password aria-label="Пароль" {...field} />}
+            />
           </Form.Item>
           <Form.Item label="Роль">
             <Select
+              aria-label="Роль"
               value={role}
               options={[
                 { value: 'AGENT', label: roleLabel.AGENT },

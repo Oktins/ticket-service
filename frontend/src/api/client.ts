@@ -32,6 +32,7 @@ export async function restoreSession(): Promise<boolean> {
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const response = await send(path, options)
   if (response.status === 401 && !path.startsWith('/auth/')) {
+    discardBody(response)
     if (!options.retry) {
       const restored = await refreshSession()
       if (!restored) {
@@ -104,6 +105,7 @@ async function performRefresh(): Promise<boolean> {
     throw new ApiError(0, 'NETWORK', 'Сервис временно недоступен')
   }
   if (response.status === 401) {
+    discardBody(response)
     useSession.getState().clear()
     return false
   }
@@ -113,6 +115,11 @@ async function performRefresh(): Promise<boolean> {
   const body = (await response.json()) as AuthResponse
   useSession.getState().setSession(body)
   return true
+}
+
+/** Тело ответа 401 не читается; без отмены запрос остаётся незавершённым и держит соединение. */
+function discardBody(response: Response) {
+  void response.body?.cancel().catch(() => undefined)
 }
 
 async function toApiError(response: Response): Promise<ApiError> {

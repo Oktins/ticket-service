@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Button, Card, Form, Input, Select } from 'antd'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 import { useNavigate } from 'react-router'
 
 import { api } from '../../api/client'
@@ -20,7 +20,7 @@ export function NewTicketPage() {
     queryKey: ['categories'],
     queryFn: () => api<Category[]>('/categories'),
   })
-  const [descriptionLength, setDescriptionLength] = useState(0)
+  const description = useWatch({ control: form.control, name: 'description' })
   const [categoryId, setCategoryId] = useState('')
 
   async function onSubmit(values: CreateTicketValues) {
@@ -54,19 +54,23 @@ export function NewTicketPage() {
           validateStatus={form.formState.errors.subject ? 'error' : ''}
           help={form.formState.errors.subject?.message}
         >
-          <Input {...form.register('subject')} />
+          <Controller
+            name="subject"
+            control={form.control}
+            render={({ field }) => <Input aria-label="Тема" {...field} />}
+          />
         </Form.Item>
         <Form.Item
           label="Описание"
           validateStatus={form.formState.errors.description ? 'error' : ''}
-          help={form.formState.errors.description?.message ?? `${descriptionLength}/5000`}
+          help={form.formState.errors.description?.message ?? `${description.length}/5000`}
         >
-          <Input.TextArea
-            rows={8}
-            maxLength={5000}
-            {...form.register('description', {
-              onChange: (event) => setDescriptionLength(event.target.value.length),
-            })}
+          <Controller
+            name="description"
+            control={form.control}
+            render={({ field }) => (
+              <Input.TextArea aria-label="Описание" rows={8} maxLength={5000} {...field} />
+            )}
           />
         </Form.Item>
         <Form.Item label="Категория">

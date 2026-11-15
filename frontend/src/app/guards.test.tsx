@@ -40,7 +40,7 @@ describe('RoleGuard', () => {
         </RoleGuard>
       </RequireAuth>,
     )
-    expect(screen.getByText('Недостаточно прав')).toBeInTheDocument()
+    expect(screen.getByText('Нет доступа')).toBeInTheDocument()
   })
 
   it('агент открывает очередь', () => {

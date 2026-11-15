@@ -5,7 +5,7 @@ export function ForbiddenPage() {
   return (
     <Result
       status="403"
-      title="Недостаточно прав"
+      title="Нет доступа"
       subTitle="Этот раздел недоступен для вашей роли."
       extra={
         <Link to="/">

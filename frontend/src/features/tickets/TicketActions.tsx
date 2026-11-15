@@ -191,7 +191,8 @@ function ActionForm({
   const disabled =
     (needsText && text.trim().length === 0) ||
     (action === 'ESCALATE' && (groupId == null || groupId === card.groupId)) ||
-    (action === 'REASSIGN' && assigneeId == null)
+    (action === 'REASSIGN' && assigneeId == null) ||
+    (action === 'RATE' && rating < 1)
   return (
     <Form layout="vertical" onFinish={() => submit.mutate()}>
       {action === 'ESCALATE' ? (
@@ -208,6 +209,7 @@ function ActionForm({
       {action === 'REASSIGN' ? (
         <Form.Item label="Агент">
           <Select
+            aria-label="Агент"
             value={assigneeId ?? undefined}
             options={(agents.data ?? []).map((agent) => ({
               value: agent.userId,
@@ -242,12 +244,13 @@ function ActionForm({
       ) : null}
       {action === 'RATE' ? (
         <Form.Item label="Оценка">
-          <Rate value={rating} onChange={setRating} />
+          <Rate allowClear={false} value={rating} onChange={setRating} />
         </Form.Item>
       ) : null}
       {action !== 'REASSIGN' ? (
         <Form.Item label={action === 'RATE' ? 'Комментарий' : 'Комментарий или причина'}>
           <Input.TextArea
+            aria-label={action === 'RATE' ? 'Комментарий' : 'Комментарий или причина'}
             value={text}
             maxLength={action === 'RATE' ? 1000 : 5000}
             onChange={(event) => setText(event.target.value)}
