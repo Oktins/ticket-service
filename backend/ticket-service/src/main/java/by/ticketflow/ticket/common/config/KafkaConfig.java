@@ -15,6 +15,8 @@ import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.ConsumerRecordRecoverer;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.support.LoggingProducerListener;
+import org.springframework.kafka.support.ProducerListener;
 import org.springframework.kafka.support.serializer.DeserializationException;
 import org.springframework.util.backoff.ExponentialBackOff;
 
@@ -45,6 +47,14 @@ public class KafkaConfig {
      * Три повтора с паузами 1 → 2 → 4 с, затем сообщение уходит в {@code <topic>.DLT}.
      * Ошибки формата и десериализации не повторяются.
      */
+    /** Ошибки отправки логируются без содержимого сообщений: в них могут быть тексты обращений. */
+    @Bean
+    public ProducerListener<Object, Object> producerListener() {
+        LoggingProducerListener<Object, Object> listener = new LoggingProducerListener<>();
+        listener.setIncludeContents(false);
+        return listener;
+    }
+
     @Bean
     public CommonErrorHandler kafkaErrorHandler(
             KafkaOperations<String, String> template,

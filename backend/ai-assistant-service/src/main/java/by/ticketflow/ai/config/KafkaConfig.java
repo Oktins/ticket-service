@@ -16,6 +16,8 @@ import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.ConsumerRecordRecoverer;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.support.LoggingProducerListener;
+import org.springframework.kafka.support.ProducerListener;
 import org.springframework.kafka.support.serializer.DeserializationException;
 import org.springframework.util.backoff.ExponentialBackOff;
 
@@ -35,6 +37,14 @@ public class KafkaConfig {
                 topic(Topics.AI_ANALYSIS_REQUESTED),
                 topic(Topics.AI_ANALYSIS_COMPLETED),
                 topic(Topics.AI_ANALYSIS_REQUESTED_DLT));
+    }
+
+    /** Ошибки отправки логируются без содержимого сообщений: в них могут быть тексты обращений. */
+    @Bean
+    public ProducerListener<Object, Object> producerListener() {
+        LoggingProducerListener<Object, Object> listener = new LoggingProducerListener<>();
+        listener.setIncludeContents(false);
+        return listener;
     }
 
     @Bean

@@ -30,8 +30,10 @@ public class KafkaHealthIndicator implements HealthIndicator {
         Map<String, Object> config = new HashMap<>(kafkaAdmin.getConfigurationProperties());
         config.put(AdminClientConfig.REQUEST_TIMEOUT_MS_CONFIG, (int) timeout);
         config.put(AdminClientConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, (int) timeout);
-        AdminClient client = AdminClient.create(config);
+        AdminClient client = null;
         try {
+            // Создание клиента тоже может упасть, например когда имя брокера не резолвится.
+            client = AdminClient.create(config);
             int nodes = client.describeCluster().nodes().get(timeout, TimeUnit.MILLISECONDS).size();
             return Health.up().withDetail("nodes", nodes).build();
         } catch (InterruptedException exception) {
@@ -40,7 +42,9 @@ public class KafkaHealthIndicator implements HealthIndicator {
         } catch (Exception exception) {
             return Health.down().withDetail("error", exception.getClass().getSimpleName()).build();
         } finally {
-            client.close(Duration.ZERO);
+            if (client != null) {
+                client.close(Duration.ZERO);
+            }
         }
     }
 }
