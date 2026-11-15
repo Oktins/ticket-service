@@ -52,6 +52,18 @@ class TicketStateMachineTest {
     }
 
     @Test
+    @DisplayName("Система назначает исполнителя только новому обращению")
+    void assignBySystem_onlyFromNew() {
+        assertThat(machine.assignBySystem(TicketStatus.NEW)).isEqualTo(TicketStatus.ASSIGNED);
+        for (TicketStatus status : TicketStatus.values()) {
+            if (status != TicketStatus.NEW) {
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> machine.assignBySystem(status))
+                        .isInstanceOf(by.ticketflow.ticket.common.exception.IllegalTransitionException.class);
+            }
+        }
+    }
+
+    @Test
     void transit_startFromNew_rejected() {
         assertRejected(cmd().action(TicketAction.START).status(TicketStatus.NEW));
     }
