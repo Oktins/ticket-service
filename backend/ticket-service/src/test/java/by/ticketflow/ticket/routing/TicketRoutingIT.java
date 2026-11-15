@@ -78,8 +78,11 @@ class TicketRoutingIT extends RoutingTestSupport {
         assertThat(payload.subject()).isEqualTo("Не приходят письма");
         assertThat(payload.description()).isEqualTo("С утра не приходят письма от коллег, проверьте ящик.");
         assertThat(payload.priorities()).containsExactly("LOW", "MEDIUM", "HIGH", "CRITICAL");
+        // В запрос попадают только активные категории (другой тест этого набора деактивирует GENERAL).
         assertThat(payload.categories()).extracting(AiAnalysisRequested.CategoryRef::code)
-                .contains("ACCESS", "NETWORK", "EMAIL", "GENERAL");
+                .contains("ACCESS", "NETWORK", "EMAIL")
+                .containsExactlyInAnyOrderElementsOf(categoryRepository.findByActiveTrueOrderByNameAsc().stream()
+                        .map(category -> category.getCode()).toList());
         assertThat(payload.categories()).allSatisfy(category -> {
             assertThat(category.id()).isNotNull();
             assertThat(category.name()).isNotBlank();
