@@ -38,13 +38,39 @@ ticket_body="$(curl -sS -H "Authorization: Bearer $client_token" -H 'Content-Typ
 ticket_id="$(echo "$ticket_body" | jq -er '.ticket.id')" || fail "create ticket: $ticket_body"
 pass "create ticket $ticket_id"
 
-agent_body="$(login agent1@ticketflow.by "$PASSWORD" /tmp/tf-smoke-agent.cookie)"
-agent_token="$(echo "$agent_body" | jq -er '.accessToken')" || fail "login agent1"
-pass "login agent1"
+# Автоматическая маршрутизация: ждём до 30 с, пока алгоритм 1 назначит исполнителя.
+assignee_id=""
+for _ in $(seq 1 30); do
+  routed="$(curl -sS -H "Authorization: Bearer $client_token" "$BASE/api/v1/tickets/${ticket_id}")"
+  if [[ "$(echo "$routed" | jq -r '.ticket.status')" == "ASSIGNED" ]]; then
+    assignee_id="$(echo "$routed" | jq -r '.ticket.assigneeId')"
+    break
+  fi
+  sleep 1
+done
+[[ -n "$assignee_id" && "$assignee_id" != "null" ]] \
+  && pass "routed to user $assignee_id ($(echo "$routed" | jq -r '.ticket.categoryName'), $(echo "$routed" | jq -r '.ticket.groupName'))" \
+  || fail "routed: ticket is still $(echo "$routed" | jq -r '.ticket.status') after 30 s"
 
-take="$(curl -sS -o /tmp/tf-smoke-take.json -w '%{http_code}' -H "Authorization: Bearer $agent_token" \
-  -X POST "$BASE/api/v1/tickets/${ticket_id}/take")"
-[[ "$take" == "200" ]] && pass "take" || fail "take HTTP $take"
+# E-mail исполнителя берём из списка пользователей под администратором.
+admin_body="$(login admin@ticketflow.by "$PASSWORD" /tmp/tf-smoke-admin.cookie)"
+admin_token="$(echo "$admin_body" | jq -er '.accessToken')" || fail "login admin"
+agent_email="$(curl -sS -H "Authorization: Bearer $admin_token" "$BASE/api/v1/admin/users?size=100" \
+  | jq -er --argjson id "$assignee_id" '.content[] | select(.id == $id) | .email')" || fail "assignee e-mail"
+
+agent_body="$(login "$agent_email" "$PASSWORD" /tmp/tf-smoke-agent.cookie)"
+agent_token="$(echo "$agent_body" | jq -er '.accessToken')" || fail "login $agent_email"
+pass "login $agent_email"
+
+# Уведомление исполнителю создаётся потребителем ticket.events, поэтому тоже с ожиданием.
+notified=""
+for _ in $(seq 1 30); do
+  notified="$(curl -sS -H "Authorization: Bearer $agent_token" "$BASE/api/v1/notifications?size=50" \
+    | jq -r --argjson id "$ticket_id" '[.content[] | select(.ticketId == $id and .type == "TICKET_ASSIGNED")] | length')"
+  [[ "$notified" =~ ^[1-9] ]] && break
+  sleep 1
+done
+[[ "$notified" =~ ^[1-9] ]] && pass "notification for assignee" || fail "notification for assignee"
 
 start="$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $agent_token" -H 'Content-Type: application/json' \
   -d '{"action":"START"}' "$BASE/api/v1/tickets/${ticket_id}/transitions")"

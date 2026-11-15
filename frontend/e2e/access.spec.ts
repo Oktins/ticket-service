@@ -1,12 +1,21 @@
 import { expect, test, type Page, type Request } from '@playwright/test'
 
-import { createTicket, login, logout } from './support'
+import { createTicket, login, logout, waitRouted } from './support'
 
 test('клиент не входит в администрирование и чужое обращение', async ({ page }) => {
   const subject = `E2E ${Date.now()} чужое`
   await login(page, 'client2@ticketflow.by')
   await createTicket(page, subject)
   const foreign = page.url()
+  // Обращение отменяется, чтобы повторные прогоны не копили нагрузку на агентах.
+  await waitRouted(page)
+  await page.getByRole('button', { name: 'Отменить обращение' }).click()
+  const cancel = page.getByRole('dialog')
+  await cancel
+    .getByRole('textbox', { name: 'Комментарий или причина' })
+    .fill('Создано сквозным тестом')
+  await cancel.getByRole('button', { name: 'Подтвердить' }).click()
+  await expect(page.getByText('Отменено').first()).toBeVisible()
   await logout(page)
 
   await login(page, 'client1@ticketflow.by')

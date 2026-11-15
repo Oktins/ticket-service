@@ -6,6 +6,18 @@ import { expect, type Locator, type Page } from '@playwright/test'
 export const password = 'Demo1234!'
 export const shots = path.resolve(process.cwd(), '../docs/screenshots')
 
+/** Демо-агенты (DemoDataSeeder): ФИО → e-mail. По ФИО исполнителя тест узнаёт, под кем продолжать. */
+export const agents: Record<string, string> = {
+  'Алексей Морозов': 'agent1@ticketflow.by',
+  'Марина Ковалёва': 'agent2@ticketflow.by',
+  'Игорь Савицкий': 'agent3@ticketflow.by',
+  'Ольга Петрова': 'agent4@ticketflow.by',
+  'Павел Гринь': 'agent5@ticketflow.by',
+}
+
+/** Агенты группы «Первая линия», куда ведёт категория «Доступ и учётные записи». */
+export const firstLine = ['Алексей Морозов', 'Павел Гринь']
+
 export async function ensureShots() {
   await mkdir(shots, { recursive: true })
 }
@@ -38,6 +50,22 @@ export async function createTicket(page: Page, subject: string) {
   await page.getByText('Доступ и учётные записи', { exact: true }).click()
   await page.getByRole('button', { name: 'Создать' }).click()
   await expect(page.getByRole('heading', { name: new RegExp(subject) })).toBeVisible()
+}
+
+/**
+ * Ждёт до 20 с, пока автоматическая маршрутизация назначит исполнителя, и возвращает его ФИО.
+ * Карточка сама не обновляется, поэтому страница перезагружается до появления исполнителя.
+ */
+export async function waitRouted(page: Page): Promise<string> {
+  const assignee = page
+    .getByRole('row', { name: /Исполнитель/ })
+    .getByRole('cell')
+    .last()
+  await expect(async () => {
+    await page.reload()
+    await expect(assignee).toHaveText(new RegExp(Object.keys(agents).join('|')), { timeout: 2_000 })
+  }).toPass({ timeout: 20_000 })
+  return (await assignee.innerText()).trim()
 }
 
 /** Вводит поисковый запрос и ждёт, пока он попадёт в адресную строку (после задержки ввода). */

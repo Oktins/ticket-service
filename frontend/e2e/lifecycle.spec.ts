@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test'
 
 import {
+  agents,
   createTicket,
   ensureShots,
+  firstLine,
   login,
   logout,
   openFound,
@@ -10,6 +12,7 @@ import {
   search,
   settled,
   shot,
+  waitRouted,
 } from './support'
 
 test.beforeAll(ensureShots)
@@ -18,6 +21,7 @@ test('жизненный цикл обращения через nginx', async ({
   const stamp = Date.now()
   const first = `E2E ${stamp}`
   const second = `E2E ${stamp} переназначение`
+  let assignee = ''
 
   await test.step('гость видит вход и регистрацию', async () => {
     await page.goto('/login')
@@ -29,7 +33,7 @@ test('жизненный цикл обращения через nginx', async ({
     await login(page, 'client1@ticketflow.by')
   })
 
-  await test.step('клиент создаёт обращение', async () => {
+  await test.step('клиент создаёт обращение, система назначает категорию и исполнителя', async () => {
     await page.getByRole('menuitem', { name: 'Мои обращения' }).click()
     await expect(page.getByRole('columnheader', { name: 'Номер' })).toBeVisible()
     await shot(page, '03-client-tickets.png')
@@ -37,20 +41,20 @@ test('жизненный цикл обращения через nginx', async ({
     await expect(page.getByRole('textbox', { name: 'Тема' })).toBeVisible()
     await shot(page, '04-new-ticket.png')
     await createTicket(page, first)
+    assignee = await waitRouted(page)
+    expect(firstLine).toContain(assignee)
+    await expect(page.getByRole('cell', { name: 'Доступ и учётные записи' })).toBeVisible()
+    await expect(page.getByText('Назначено').first()).toBeVisible()
     await shot(page, '05-client-ticket-card.png')
     await logout(page)
   })
 
-  await test.step('агент берёт обращение и запрашивает информацию', async () => {
-    await login(page, 'agent1@ticketflow.by')
-    await page.getByRole('tab', { name: 'Неназначенные' }).click()
-    await search(page, first)
-    const take = page.getByRole('row', { name: first }).getByRole('button', { name: 'Взять' })
-    await expect(take).toBeVisible()
-    await shot(page, '06-agent-queue.png')
-    await take.click()
-    await expect(take).toHaveCount(0)
+  await test.step('назначенный агент видит обращение в очереди и запрашивает информацию', async () => {
+    await login(page, agents[assignee])
     await page.getByRole('tab', { name: 'Мои' }).click()
+    await search(page, first)
+    await expect(page.getByRole('row', { name: first })).toBeVisible()
+    await shot(page, '06-agent-queue.png')
     await openFound(page, first)
     await shot(page, '07-agent-ticket-card.png')
     await page.getByRole('button', { name: 'Начать работу' }).click()
@@ -77,7 +81,7 @@ test('жизненный цикл обращения через nginx', async ({
     await expect(page.getByText('В работе').first()).toBeVisible()
     await logout(page)
 
-    await login(page, 'agent1@ticketflow.by')
+    await login(page, agents[assignee])
     await page.getByRole('tab', { name: 'Мои' }).click()
     await openFound(page, first)
     await page.getByRole('button', { name: 'Решить' }).click()
@@ -102,15 +106,11 @@ test('жизненный цикл обращения через nginx', async ({
 
   await test.step('руководитель переназначает второе обращение', async () => {
     await createTicket(page, second)
+    const current = await waitRouted(page)
+    const other = firstLine.find((name) => name !== current)!
     await logout(page)
-    await login(page, 'agent1@ticketflow.by')
-    await page.getByRole('tab', { name: 'Неназначенные' }).click()
-    await search(page, second)
-    const takeSecond = page
-      .getByRole('row', { name: second })
-      .getByRole('button', { name: 'Взять' })
-    await takeSecond.click()
-    await expect(takeSecond).toHaveCount(0)
+
+    await login(page, agents[current])
     await page.getByRole('tab', { name: 'Мои' }).click()
     await openFound(page, second)
     await page.getByRole('button', { name: 'Начать работу' }).click()
@@ -131,11 +131,24 @@ test('жизненный цикл обращения через nginx', async ({
     const assign = await settled(page.getByRole('dialog'))
     await shot(page, '11-reassign-modal.png')
     await assign.getByRole('combobox', { name: 'Агент' }).click()
-    await page.getByText('Павел Гринь', { exact: true }).click()
+    await page.getByText(other, { exact: true }).click()
     await assign.getByRole('button', { name: 'Подтвердить' }).click()
     await expect(assign).toHaveCount(0)
-    await expect(page.getByRole('cell', { name: 'Павел Гринь' })).toBeVisible()
+    await expect(page.getByRole('cell', { name: other })).toBeVisible()
     await expect(page.getByText('В работе').first()).toBeVisible()
+    await logout(page)
+
+    // Новый исполнитель решает обращение: повторные прогоны не копят активную нагрузку агентов.
+    await login(page, agents[other])
+    await page.getByRole('tab', { name: 'Мои' }).click()
+    await openFound(page, second)
+    await page.getByRole('button', { name: 'Решить' }).click()
+    const resolve = page.getByRole('dialog')
+    await resolve
+      .getByRole('textbox', { name: 'Комментарий или причина' })
+      .fill('Доступ восстановлен.')
+    await resolve.getByRole('button', { name: 'Подтвердить' }).click()
+    await expect(page.getByText('Решено').first()).toBeVisible()
     await logout(page)
   })
 
