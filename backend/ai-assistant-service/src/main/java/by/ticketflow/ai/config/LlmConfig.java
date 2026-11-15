@@ -1,5 +1,6 @@
 package by.ticketflow.ai.config;
 
+import by.ticketflow.ai.assist.TextResponseParser;
 import by.ticketflow.ai.classification.LlmResponseParser;
 import by.ticketflow.ai.llm.LlmClient;
 import by.ticketflow.ai.llm.MockLlmClient;
@@ -39,6 +40,11 @@ public class LlmConfig {
     @Bean
     public PiiMasker piiMasker() {
         return new PiiMasker();
+    }
+
+    @Bean
+    public TextResponseParser textResponseParser() {
+        return new TextResponseParser();
     }
 
     @Bean

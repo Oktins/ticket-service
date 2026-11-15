@@ -1,6 +1,7 @@
 package by.ticketflow.ai.llm;
 
 import by.ticketflow.ai.config.AiProperties;
+import by.ticketflow.ai.prompt.LlmTask;
 import by.ticketflow.ai.prompt.Prompt;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -87,7 +88,7 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
         ObjectNode root = mapper.createObjectNode();
         root.put("model", properties.model());
         root.put("temperature", properties.temperature());
-        root.put("max_tokens", properties.maxTokens());
+        root.put("max_tokens", prompt.task() == LlmTask.CLASSIFICATION ? properties.maxTokens() : properties.textMaxTokens());
         root.putObject("response_format").put("type", "json_object");
         var messages = root.putArray("messages");
         messages.addObject().put("role", "system").put("content", prompt.system());

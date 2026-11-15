@@ -1,8 +1,11 @@
 package by.ticketflow.ai.llm;
 
+import by.ticketflow.ai.assist.TextResponseParser;
 import by.ticketflow.ai.classification.ClassificationResult;
 import by.ticketflow.ai.classification.LlmResponseParser;
 import by.ticketflow.ai.prompt.Prompt;
+import by.ticketflow.ai.prompt.PromptBuilder;
+import by.ticketflow.contracts.ArticleRef;
 import by.ticketflow.contracts.AiAnalysisRequested.CategoryRef;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +24,10 @@ class MockLlmClientTest {
 
     private final MockLlmClient client = new MockLlmClient(0);
     private final LlmResponseParser parser = new LlmResponseParser();
+    private final TextResponseParser textParser = new TextResponseParser();
+    private final List<ArticleRef> articles = List.of(
+            new ArticleRef(16L, "Настройка VPN", "Клиент VPN ставится из корпоративного каталога программ."),
+            new ArticleRef(18L, "Не приходит почта", "Проверьте квоту ящика."));
 
     @Test
     @DisplayName("Уверенное совпадение: категория по словарю, уверенность 0.92")
@@ -78,6 +85,59 @@ class MockLlmClientTest {
         assertThat(first).isEqualTo(second);
         assertThat(parser.parse(first.content(), CATEGORIES).summary()).hasSize(300);
         assertThat(client.provider()).isEqualTo("mock");
+    }
+
+    @Test
+    @DisplayName("Черновик: шаблон с темой и пересказом первой статьи")
+    void complete_replyDraftWithArticles() {
+        Prompt prompt = PromptBuilder.replyDraft()
+                .subject("Не работает VPN")
+                .description("Не подключается из дома")
+                .articles(articles)
+                .build();
+
+        TextResponseParser.Draft draft = textParser.parseDraft(client.complete(prompt).content(), articles);
+
+        assertThat(draft.text())
+                .startsWith("Здравствуйте! По вашему обращению «Не работает VPN» рекомендуем следующее. Клиент VPN ставится")
+                .doesNotContain("Проверьте квоту");
+        assertThat(draft.usedArticleIds()).containsExactly(16L);
+    }
+
+    @Test
+    @DisplayName("Черновик без статей: просьба уточнить детали")
+    void complete_replyDraftWithoutArticles() {
+        Prompt prompt = PromptBuilder.replyDraft().subject("Странная ошибка").description("Что-то сломалось").build();
+
+        TextResponseParser.Draft draft = textParser.parseDraft(client.complete(prompt).content(), List.of());
+
+        assertThat(draft.text()).contains("«Странная ошибка»").contains("Уточните, пожалуйста, детали");
+        assertThat(draft.usedArticleIds()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Самообслуживание: выдержка из лучшей статьи с уверенностью 0.8")
+    void complete_selfServiceWithArticles() {
+        Prompt prompt = PromptBuilder.selfService().question("Не работает VPN из дома").articles(articles).build();
+
+        TextResponseParser.Answer answer = textParser.parseAnswer(client.complete(prompt).content(), articles);
+
+        assertThat(answer.answer()).startsWith("По статье «Настройка VPN»: Клиент VPN ставится");
+        assertThat(answer.confidence()).isEqualTo(0.8);
+        assertThat(answer.suggestCreateTicket()).isFalse();
+        assertThat(answer.usedArticleIds()).containsExactly(16L);
+    }
+
+    @Test
+    @DisplayName("Самообслуживание без статей: совет создать обращение")
+    void complete_selfServiceWithoutArticles() {
+        Prompt prompt = PromptBuilder.selfService().question("Как заказать пропуск?").build();
+
+        TextResponseParser.Answer answer = textParser.parseAnswer(client.complete(prompt).content(), List.of());
+
+        assertThat(answer.suggestCreateTicket()).isTrue();
+        assertThat(answer.answer()).contains("Рекомендуем создать обращение");
+        assertThat(answer.usedArticleIds()).isEmpty();
     }
 
     private ClassificationResult classify(String subject, String description) {

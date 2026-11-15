@@ -3,19 +3,17 @@ package by.ticketflow.ai.classification;
 import by.ticketflow.ai.llm.LlmClient;
 import by.ticketflow.ai.llm.LlmException;
 import by.ticketflow.ai.llm.LlmResponse;
+import by.ticketflow.ai.metrics.AiMetrics;
 import by.ticketflow.ai.pii.PiiMasker;
+import by.ticketflow.ai.prompt.LlmTask;
 import by.ticketflow.ai.prompt.Prompt;
 import by.ticketflow.ai.prompt.PromptBuilder;
 import by.ticketflow.contracts.AiAnalysisCompleted;
 import by.ticketflow.contracts.AiAnalysisRequested;
-import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.Timer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.time.Duration;
 import java.util.UUID;
 
 /**
@@ -28,13 +26,12 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ClassificationService {
 
-    public static final String TYPE = "classification";
     private static final int VALIDATION_ATTEMPTS = 2;
 
     private final PiiMasker masker;
     private final LlmClient llmClient;
     private final LlmResponseParser parser;
-    private final MeterRegistry meters;
+    private final AiMetrics metrics;
 
     public AiAnalysisCompleted classify(UUID requestEventId, AiAnalysisRequested request) {
         long started = System.nanoTime();
@@ -87,32 +84,7 @@ public class ClassificationService {
     }
 
     private long finish(long startedNanos, String status, Integer promptTokens, Integer completionTokens) {
-        Duration elapsed = Duration.ofNanos(System.nanoTime() - startedNanos);
-        Counter.builder("ai.requests")
-                .description("Запросы к ИИ")
-                .tag("type", TYPE)
-                .tag("status", status)
-                .tag("provider", llmClient.provider())
-                .register(meters)
-                .increment();
-        Timer.builder("ai.latency")
-                .description("Длительность запроса к ИИ")
-                .tag("type", TYPE)
-                .register(meters)
-                .record(elapsed);
-        tokens("prompt", promptTokens);
-        tokens("completion", completionTokens);
-        return elapsed.toMillis();
-    }
-
-    private void tokens(String kind, Integer amount) {
-        if (amount != null && amount > 0) {
-            Counter.builder("ai.tokens")
-                    .description("Израсходованные токены LLM")
-                    .tag("kind", kind)
-                    .register(meters)
-                    .increment(amount);
-        }
+        return metrics.record(LlmTask.CLASSIFICATION, status, llmClient.provider(), startedNanos, promptTokens, completionTokens);
     }
 
     private static Integer sum(Integer total, Integer part) {

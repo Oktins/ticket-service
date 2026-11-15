@@ -14,7 +14,8 @@ import java.time.Duration;
 public record AiProperties(
         @DefaultValue("mock") String provider,
         @DefaultValue Llm llm,
-        @DefaultValue Mock mock) {
+        @DefaultValue Mock mock,
+        @DefaultValue("") String internalApiKey) {
 
     public static final String OPENROUTER = "openrouter";
     public static final String MOCK = "mock";
@@ -26,6 +27,8 @@ public record AiProperties(
     /**
      * Параметры OpenAI-совместимого API.
      *
+     * @param maxTokens     лимит ответа для классификации
+     * @param textMaxTokens лимит ответа для черновика и самообслуживания
      * @param maxRetries   число повторов на 429, 5xx и таймаут
      * @param retryBackoff пауза перед первым повтором, затем удваивается
      */
@@ -34,6 +37,7 @@ public record AiProperties(
             @DefaultValue("") String apiKey,
             @DefaultValue("openai/gpt-4o-mini") String model,
             @DefaultValue("400") int maxTokens,
+            @DefaultValue("1200") int textMaxTokens,
             @DefaultValue("0.1") double temperature,
             @DefaultValue("5s") Duration connectTimeout,
             @DefaultValue("30s") Duration readTimeout,

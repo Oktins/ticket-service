@@ -65,11 +65,14 @@ ticketflow:
     send-timeout: 5s
   ai:
     provider: ${AI_PROVIDER:mock}
+    # Общий секрет с ticket-service. Пустое значение закрывает /internal/** для всех.
+    internal-api-key: ${INTERNAL_API_KEY:}
     llm:
       base-url: ${LLM_BASE_URL:https://openrouter.ai/api/v1}
       api-key: ${LLM_API_KEY:}
       model: ${LLM_MODEL:openai/gpt-4o-mini}
       max-tokens: 400
+      text-max-tokens: 1200
       temperature: 0.1
       connect-timeout: 5s
       read-timeout: 30s

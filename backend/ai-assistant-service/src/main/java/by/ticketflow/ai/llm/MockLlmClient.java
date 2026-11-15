@@ -45,6 +45,90 @@ public class MockLlmClient implements LlmClient {
     public LlmResponse complete(Prompt prompt) {
         pause();
         String user = prompt.user() == null ? "" : prompt.user();
+        return switch (prompt.task()) {
+            case CLASSIFICATION -> classify(user);
+            case REPLY_DRAFT -> replyDraft(user);
+            case SELF_SERVICE -> selfService(user);
+        };
+    }
+
+    /** Черновик по шаблону: приветствие, пересказ первой статьи или просьба уточнить детали. */
+    private LlmResponse replyDraft(String user) {
+        String subject = line(user, PromptBuilder.SUBJECT_LABEL);
+        List<Article> articles = articles(user);
+        StringBuilder text = new StringBuilder("Здравствуйте! По вашему обращению «").append(subject).append("» ");
+        ObjectNode json = mapper.createObjectNode();
+        var used = mapper.createArrayNode();
+        if (articles.isEmpty()) {
+            text.append("нам нужно немного больше информации. Уточните, пожалуйста, детали: что именно вы делали, ")
+                    .append("какое сообщение об ошибке увидели и когда проблема появилась. ")
+                    .append("После этого мы сразу продолжим работу.");
+        } else {
+            Article first = articles.getFirst();
+            text.append("рекомендуем следующее. ").append(clip(first.excerpt(), 500))
+                    .append(" Если это не помогло, ответьте на это сообщение — мы продолжим разбираться.");
+            used.add(first.id());
+        }
+        json.put("text", text.toString());
+        json.set("usedArticleIds", used);
+        return new LlmResponse(json.toString(), MODEL, null, null);
+    }
+
+    /** Ответ — выдержка из первой (самой подходящей) статьи; без статей — совет создать обращение. */
+    private LlmResponse selfService(String user) {
+        List<Article> articles = articles(user);
+        ObjectNode json = mapper.createObjectNode();
+        var used = mapper.createArrayNode();
+        if (articles.isEmpty()) {
+            json.put("answer", "В базе знаний нет ответа на этот вопрос. Рекомендуем создать обращение.");
+            json.put("confidence", 0.2);
+            json.put("suggestCreateTicket", true);
+        } else {
+            Article first = articles.getFirst();
+            json.put("answer", "По статье «" + first.title() + "»: " + clip(first.excerpt(), 600));
+            json.put("confidence", 0.8);
+            json.put("suggestCreateTicket", false);
+            used.add(first.id());
+        }
+        json.set("usedArticleIds", used);
+        return new LlmResponse(json.toString(), MODEL, null, null);
+    }
+
+    private record Article(long id, String title, String excerpt) {
+    }
+
+    private static final java.util.regex.Pattern ARTICLE_LINE =
+            java.util.regex.Pattern.compile("^\\[(\\d+)] (.*?): (.*)$");
+
+    private static List<Article> articles(String user) {
+        int start = user.indexOf(PromptBuilder.ARTICLES_LABEL);
+        if (start < 0) {
+            return List.of();
+        }
+        List<Article> result = new java.util.ArrayList<>();
+        for (String row : user.substring(start).split("\n")) {
+            var matcher = ARTICLE_LINE.matcher(row.trim());
+            if (matcher.matches()) {
+                result.add(new Article(Long.parseLong(matcher.group(1)), matcher.group(2), matcher.group(3)));
+            }
+        }
+        return result;
+    }
+
+    private static String line(String user, String label) {
+        for (String row : user.split("\n")) {
+            if (row.startsWith(label)) {
+                return row.substring(label.length()).trim();
+            }
+        }
+        return "";
+    }
+
+    private static String clip(String text, int max) {
+        return text.length() <= max ? text : text.substring(0, max).trim() + "…";
+    }
+
+    private LlmResponse classify(String user) {
         String text = normalize(user);
 
         String category = "GENERAL";

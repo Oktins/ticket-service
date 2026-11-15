@@ -65,6 +65,10 @@ public class LlmResponseParser {
     }
 
     /** Первый JSON-объект в тексте: от первой «{» до парной «}». */
+    public static String firstJsonObject(String content) {
+        return extractFirstObject(content);
+    }
+
     static String extractFirstObject(String content) {
         if (content == null || content.isBlank()) {
             throw new LlmResponseValidationException("Пустой ответ");
