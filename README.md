@@ -30,6 +30,22 @@ docker compose up --build -d
 | `agent1@ticketflow.by` … `agent5@ticketflow.by` | Агенты |
 | `client1@ticketflow.by` … `client4@ticketflow.by` | Клиенты |
 
+## ИИ-классификация и Kafka
+
+После создания обращение автоматически получает категорию, приоритет, группу и исполнителя: ticket-service пишет событие в outbox, публикует его в Kafka, ai-assistant-service классифицирует текст и возвращает результат, алгоритм маршрутизации выбирает наименее загруженного агента.
+
+Провайдер LLM задаётся в `.env`:
+
+| `AI_PROVIDER` | Что происходит |
+|---|---|
+| `mock` (по умолчанию) | Детерминированная классификация по ключевым словам, без сети и без ключа |
+| `openrouter` | Любой OpenAI-совместимый API: нужны `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` |
+
+После смены значения: `docker compose up -d ai-assistant-service`. Если ИИ-сервис недоступен или ответ не пришёл за 60 с, обращение маршрутизируется по правилам.
+
+- Kafka UI: http://localhost:8090 — топики `ticket.ai-analysis.requested`, `ticket.ai-analysis.completed`, `ticket.events` и их `.DLT`.
+- Метрики: http://localhost:8081/actuator/prometheus (`tickets_routed_total`, `outbox_pending`, `kafka_dlt_messages_total`), http://localhost:8082/actuator/prometheus (`ai_requests_total`, `ai_latency_seconds`, `ai_tokens_total`).
+
 ## Разработка интерфейса
 
 ```bash

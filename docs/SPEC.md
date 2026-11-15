@@ -2,7 +2,7 @@
 
 > **Единственный источник правды** для кода (Cursor) и пояснительной записки (Claude).
 > Тема курсовой работы: «Программное средство реализации тикет-сервиса с интеграцией ИИ-ассистента и системы управления обращениями».
-> Дисциплина: ИИСиК, БГУИР, 2026. Версия спецификации: 1.2 (30.10.2026, этап 2; список изменений — в конце файла, раздел «История изменений»).
+> Дисциплина: ИИСиК, БГУИР, 2026. Версия спецификации: 1.3 (15.11.2026, этап 3; список изменений — в конце файла, раздел «История изменений»).
 >
 > Правило: любое отклонение от спецификации в коде фиксируется в `docs/DEV_NOTES.md` (раздел «Отклонения»), а в спецификацию вносится только после согласования.
 
@@ -376,7 +376,8 @@ UNIQUE (source_event_id, recipient_id). Индекс (recipient_id, is_read, cre
 | last_error | VARCHAR(1000) | |
 | created_at | TIMESTAMPTZ | NOT NULL DEFAULT now() |
 | published_at | TIMESTAMPTZ | |
-Индекс (status, created_at).
+| next_attempt_at | TIMESTAMPTZ | NOT NULL DEFAULT now() — не раньше этого момента публикатор повторит отправку (миграция V4) |
+Индексы: (status, created_at); (status, next_attempt_at).
 
 **18. `system_settings`** — настройки, изменяемые администратором
 | Поле | Тип | Ограничения |
@@ -450,7 +451,19 @@ Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_gro
 - Конверт события: `{eventId: UUID, eventType, occurredAt, version: 1, payload: {...}}`.
 - `AiAnalysisRequested.payload`: `{ticketId, number, subject, description, categories:[{id, code, name, description}], priorities:[LOW..CRITICAL]}`.
 - `AiAnalysisCompleted.payload`: `{requestEventId, ticketId, status: SUCCESS|FAILED, categoryId, priority, sentiment, summary, confidence, provider, model, latencyMs, promptTokens, completionTokens, errorMessage}`.
-- **Надёжность:** продюсер `acks=all`, `enable.idempotence=true`; outbox-публикатор раз в 2 с отправляет `NEW`-записи пачкой до 50 штук, при ошибке `attempts + 1` и экспоненциальная задержка; после 10 попыток — `FAILED` и лог ERROR. Потребители: `DefaultErrorHandler` с `ExponentialBackOff` (3 повтора, 1 → 2 → 4 с), затем `DeadLetterPublishingRecoverer` → `<topic>.DLT`; ошибки десериализации и валидации (не повторяемые) сразу уходят в DLT. **Идемпотентность:** `ai_suggestions.source_event_id` и `notifications(source_event_id, recipient_id)` уникальны; дубликат игнорируется.
+- События `ticket.events` имеют общие поля `{ticketId, number, clientId, groupId, assigneeId, priority, actorId}` (`actorId = null` — система) и поля по типу:
+
+| Событие | Дополнительные поля |
+|---|---|
+| `TicketCreated` | — |
+| `TicketAssigned` | `previousAssigneeId`; `routingMethod`: `AI`, `RULES`, `TAKE` или `MANUAL` |
+| `TicketStatusChanged` | `oldStatus`, `newStatus`, `action` — действие раздела 5 или `CLASSIFY` (обращение возвращено в `NEW` из-за смены категории, см. алгоритм 1) |
+| `TicketCommentAdded` | `commentId`, `visibility`, `authorRole` |
+| `TicketEscalated` | `fromGroupId`, `toGroupId` |
+| `SlaWarning`, `SlaBreached` | `kind`: `FIRST_RESPONSE` или `RESOLUTION`; `dueAt` |
+
+  Тема обращения, описание и тексты комментариев в `ticket.events` не передаются: уведомлениям они не нужны, а это лишние ПДн в брокере.
+- **Надёжность:** продюсер `acks=all`, `enable.idempotence=true`; outbox-публикатор раз в 2 с отправляет `NEW`-записи, у которых наступило `next_attempt_at`, пачкой до 50 штук (`FOR UPDATE SKIP LOCKED`); при ошибке `attempts + 1` и следующая попытка через `min(2^attempts, 300)` с; после 10 попыток — `FAILED` и лог ERROR. Потребители: `DefaultErrorHandler` с `ExponentialBackOff` (3 повтора, 1 → 2 → 4 с), затем `DeadLetterPublishingRecoverer` → `<topic>.DLT`; ошибки десериализации и валидации (не повторяемые) сразу уходят в DLT. **Идемпотентность:** `ai_suggestions.source_event_id` и `notifications(source_event_id, recipient_id)` уникальны; дубликат игнорируется.
 - Трассировка: `traceId` передаётся в заголовках Kafka (Micrometer Observation включена для `KafkaTemplate` и listener-контейнеров).
 
 ### 7.5 Сквозной сценарий (UC-03 + UC-21)
@@ -463,6 +476,22 @@ Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_gro
 7. Клиент видит в карточке категорию, статус и исполнителя; агент видит обращение в очереди с ИИ-резюме.
 **Резерв:** если `ai.enabled=false` — маршрутизация по правилам выполняется сразу после коммита. Если результат ИИ не пришёл за `ai.analysis_timeout_seconds`, `RoutingFallbackJob` (раз в 30 с) маршрутизирует такие обращения по правилам.
 
+### 7.6 Уведомления в приложении (потребитель `ticket-notifications`)
+Автор действия уведомление о своём действии не получает. Исключение — `TicketCreated`: это подтверждение клиенту, что обращение зарегистрировано.
+
+| Событие | Кому | Тип |
+|---|---|---|
+| `TicketCreated` | клиенту | `TICKET_CREATED` |
+| `TicketAssigned` | новому исполнителю; клиенту — только при первом назначении | `TICKET_ASSIGNED` |
+| `TicketStatusChanged` | клиенту, если действие сотрудника или системы; исполнителю, если действие клиента (`REOPEN`, `CANCEL`, `CLOSE`, автоматический `RESUME`) | `STATUS_CHANGED` |
+| `TicketCommentAdded` | `PUBLIC` — другой стороне (клиент ↔ исполнитель); `INTERNAL` — исполнителю, если автор не он | `NEW_COMMENT` |
+| `TicketEscalated` | руководителям новой группы | `TICKET_ESCALATED` |
+| `SlaWarning` | исполнителю, а если его нет — руководителям группы | `SLA_WARNING` |
+| `SlaBreached` | исполнителю (если нет — руководителям группы) и руководителям группы | `SLA_BREACHED` |
+| перегрузка группы (алгоритм 1, шаг 7) | руководителям группы, один раз на пару (обращение, группа): `source_event_id` — UUID v3 от строки `overload:{ticketId}:{groupId}` | `TICKET_ESCALATED` |
+
+Руководители группы — активные пользователи с ролью `SUPERVISOR` из `group_members` группы; если таких нет — все активные `SUPERVISOR`. Заголовок и текст — на русском, с номером обращения и без ПДн клиента. Идемпотентность: `INSERT … ON CONFLICT (source_event_id, recipient_id) DO NOTHING`.
+
 ---
 
 ## 8. Алгоритмы
@@ -470,7 +499,7 @@ Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_gro
 ### Алгоритм 1. Гибридная классификация и маршрутизация (`RoutingService`)
 Вход: обращение; результат ИИ (может отсутствовать или иметь `FAILED`); настройки.
 1. Если результат ИИ `SUCCESS` и `confidence ≥ ai.auto_apply_threshold` и категория существует и активна → категория и приоритет из ИИ; подсказка `APPLIED`; метод = `AI`.
-2. Иначе — **классификация по правилам** (`RuleBasedClassifier`): текст = тема + описание в нижнем регистре, `ё → е`; для каждой категории score = Σ weight по ключевым словам, входящим в текст как подстрока; категория = argmax score (при равенстве — меньший id); если max = 0 → `GENERAL`. Приоритет: маркеры критичности (`не работает у всех`, `авария`, `полностью недоступ`, `простой`) → `CRITICAL`; маркеры срочности (`срочно`, `не работает`, `ошибка оплаты`) → `HIGH`; иначе `MEDIUM`. Если подсказка ИИ существует, но ниже порога, она остаётся `PENDING` для решения агента. Метод = `RULES`.
+2. Иначе — **классификация по правилам** (`RuleBasedClassifier`): текст = тема + описание в нижнем регистре, `ё → е`; для каждой категории score = Σ weight по ключевым словам, входящим в текст как подстрока; категория = argmax score (при равенстве — меньший id); если max = 0 → категория, которую клиент указал при создании (если она активна), иначе `GENERAL`. Приоритет: маркеры критичности (`не работает у всех`, `авария`, `полностью недоступ`, `простой`) → `CRITICAL`; маркеры срочности (`срочно`, `не работает`, `ошибка оплаты`) → `HIGH`; иначе `MEDIUM`. Если подсказка ИИ существует, но ниже порога, она остаётся `PENDING` для решения агента. Метод = `RULES`.
 3. Если приоритет изменился — пересчитать сроки SLA (алгоритм 2) от `created_at` с учётом прошедших пауз.
 4. Группа = `category.default_group_id` (если обращение не эскалировано вручную в другую группу).
 5. Кандидаты = активные (`status=ACTIVE`) пользователи с ролью `AGENT` из `group_members` группы.
@@ -479,6 +508,13 @@ Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_gro
 8. Выбрать кандидата с минимальной нагрузкой; при равенстве — того, у кого `max(assigned_at)` раньше (давно не получал обращений); затем по меньшему id.
 9. Назначить: `ASSIGN`, `assigned_at = now`; история (`AI_APPLIED`/`CATEGORY_CHANGED`/`PRIORITY_CHANGED`/`ASSIGNED`); outbox `TicketAssigned`; метрика `tickets_routed_total{method}`.
 Всё выполняется в одной транзакции; при `OptimisticLockException` — 1 повтор.
+
+Уточнения (версия 1.3):
+- **Позднее применение.** Если результат ИИ пришёл, когда обращение уже не `NEW` или уже назначено (агент взял его раньше), подсказка сохраняется как `PENDING` для решения агента, маршрутизация не выполняется.
+- **Резервная джоба** (`RoutingFallbackJob`) берёт обращения `NEW` без исполнителя старше `ai.analysis_timeout_seconds`. Если категорию уже определяли ИИ, агент или эскалация, выполняются только шаги 4–9; иначе — классификация по правилам и шаги 3–9. Так же подхватываются обращения, оставшиеся без исполнителя из-за перегрузки или после эскалации.
+- **Эскалация (FR-20).** После смены группы в той же транзакции выполняются шаги 5–9 внутри новой группы; категория не меняется, группа по категории эскалированную не переопределяет.
+- **Смена классификации (FR-18).** Если новая категория ведёт в другую группу, а обращение в статусе `NEW` или `ASSIGNED` и не эскалировано вручную — группа меняется, исполнитель сбрасывается и назначается заново в новой группе (шаги 5–9), счётчик эскалации не растёт; назначенное обращение при этом возвращается в `NEW` (событие `TicketStatusChanged` с `action = CLASSIFY`) и сразу назначается. Для `IN_PROGRESS` и `WAITING_CUSTOMER` меняются только категория, приоритет и сроки: в другую группу такое обращение переводит только эскалация.
+- **Назначение системой** допустимо только из `NEW`; значение `routingMethod` повторного назначения после эскалации и смены классификации — `RULES`.
 
 ### Алгоритм 2. Расчёт сроков SLA по производственному календарю (`SlaCalculator`, `BusinessCalendarService`)
 Функция `addBusinessMinutes(start, minutes)`:
@@ -568,8 +604,8 @@ Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_gro
 | GET /kb/articles, GET /kb/articles/{id} | auth (клиент — только PUBLISHED) | поиск `q`, `categoryId`, `status` |
 | POST /kb/articles, PUT /kb/articles/{id} | AGENT, SUPERVISOR | черновик и редактирование |
 | POST /kb/articles/{id}/publish, /archive | SUPERVISOR | публикация и архив |
-| GET /notifications, GET /notifications/unread-count | auth | уведомления |
-| POST /notifications/{id}/read, POST /notifications/read-all | auth | отметка прочтения |
+| GET /notifications, GET /notifications/unread-count | auth | свои уведомления: `?page=&size=&unreadOnly=` → страница, новые сверху; счётчик → `{count}` |
+| POST /notifications/{id}/read, POST /notifications/read-all | auth | отметка прочтения; чужое уведомление → 404; `read-all` → `{updated}` |
 | GET /dashboard/sla | SUPERVISOR, ADMIN | FR-22 |
 | GET /reports/{R1..R4}, GET /reports/{code}/export | SUPERVISOR, ADMIN | FR-24 |
 | GET/POST/PATCH /admin/users, POST /admin/users/{id}/block, /unblock | ADMIN | FR-25 |
@@ -604,8 +640,8 @@ Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_gro
 - Структурированные JSON-логи (встроенный structured logging Spring Boot, формат ECS) в обоих сервисах; поля: `traceId`, `spanId`, `ticketNumber` (MDC, где применимо).
 - Бизнес-логи уровня INFO: создание, назначение, смена статуса, эскалация, нарушение SLA, применение ИИ; интеграции: запрос и ответ (без тела с ПДн), длительность, статус; Kafka: отправка, получение, повтор, DLT — WARN/ERROR.
 - Micrometer Tracing: `traceId` сквозной через HTTP (RestClient) и Kafka.
-- Actuator: `health` (db, kafka — собственный `KafkaHealthIndicator` через AdminClient с таймаутом 3 с; `aiAssistant` — проверка доступности ai-service; liveness и readiness), `prometheus`, `info`.
-- Метрики приложения: `tickets_created_total`, `tickets_routed_total{method}`, `ticket_transitions_total{action}`, `sla_breaches_total`, `outbox_pending` (gauge), `kafka_dlt_messages_total`, `ai_requests_total`, `ai_latency_seconds`.
+- Actuator: `health` (db, kafka — собственный `KafkaHealthIndicator` через AdminClient с таймаутом 3 с; `aiAssistant` — проверка доступности ai-service, появится вместе с синхронными вызовами ИИ на этапе 3b; liveness и readiness), `prometheus`, `info`. Группа readiness включает только `db` и `kafka`: недоступность ИИ-сервиса не делает ticket-service неготовым (NFR-04). Healthcheck контейнера использует `/actuator/health/readiness`.
+- Метрики приложения: `tickets_created_total`, `tickets_routed_total{method}`, `ticket_transitions_total{action}`, `sla_breaches_total`, `outbox_pending` (gauge), `kafka_dlt_messages_total{topic}`, `ai_requests_total{type,status,provider}`, `ai_latency_seconds{type}`, `ai_tokens_total{kind}`.
 - Grafana: provisioned дашборд «TicketFlow» (6–8 панелей).
 
 ---
@@ -697,3 +733,11 @@ Ant Design; светлая тема; основной цвет `#1F6FEB`; шри
 
 **1.2 (30.10.2026, этап 2).**
 1. §11: `GET /support-groups/{id}/members` для SUPERVISOR и ADMIN — только активные агенты группы. Админский список состава остаётся на `GET /admin/support-groups/{id}/members`.
+
+**1.3 (15.11.2026, этап 3).**
+1. §6.1, табл. 17: колонка `outbox_events.next_attempt_at` и индекс `(status, next_attempt_at)` (миграция V4); §7.4: формула задержки публикатора.
+2. §7.4: состав полей событий `ticket.events`; в события не входят тема и тексты.
+3. §7.6 (новый): таблица получателей уведомлений.
+4. §8, алгоритм 1: при нулевой оценке правил берётся категория-подсказка клиента; позднее применение результата ИИ; поведение резервной джобы; повторная маршрутизация при эскалации и при смене классификации.
+5. §11: параметры и ответы эндпоинтов уведомлений.
+6. §13: группа readiness (db и kafka), метки метрик; индикатор `aiAssistant` перенесён на этап 3b.

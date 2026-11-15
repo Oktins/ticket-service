@@ -240,3 +240,101 @@ cd frontend && npx playwright install chromium && npm run e2e
 - На машине по умолчанию JDK 24; backend проверялся на JDK 21 из Homebrew через `JAVA_HOME`.
 - Access-токен после выхода живёт до 15 минут; отзывается refresh-cookie.
 
+## Этап 3 — Kafka, transactional outbox, ИИ-классификация и маршрутизация (15.11.2026)
+
+### Сделано
+- A. Модуль `contracts`: `EventEnvelope`, `Topics`, `EventTypes`, record-классы событий, `EventJson` (Jackson 3, без Spring). Kafka в обоих сервисах: 3 топика и их `.DLT` (3 партиции, RF 1), продюсер `acks=all` и `enable.idempotence=true`, observation для `KafkaTemplate` и listener-контейнеров. `DefaultErrorHandler` с `ExponentialBackOff` (3 повтора, 1 → 2 → 4 с) и `DeadLetterPublishingRecoverer`, счётчик `kafka_dlt_messages_total{topic}`. `KafkaHealthIndicator`, группа readiness (db, kafka), healthcheck compose переведён на `/actuator/health/readiness`.
+- B. `V4__outbox_next_attempt.sql`, `OutboxEventRecorder` (`Propagation.MANDATORY`), `TicketEventPublisher` — события пишутся при создании, `TAKE`, `ASSIGN`, каждом переходе, комментарии, эскалации и маршрутизации. `OutboxPublisher`: пачка до 50, `FOR UPDATE SKIP LOCKED`, задержка `min(2^attempts, 300)` с, `FAILED` после 10 попыток, gauge `outbox_pending`. Прямых вызовов `KafkaTemplate` в бизнес-коде нет: единственный отправитель — `KafkaOutboxSender`.
+- C. ai-assistant-service: `PiiMasker`, `PromptBuilder`, порт `LlmClient` с `OpenAiCompatibleLlmClient` (2 повтора на 429, 5xx и таймаут) и `MockLlmClient`, `LlmResponseParser`, `ClassificationService`, `AiAnalysisListener`. Метрики `ai_requests_total{type,status,provider}`, `ai_latency_seconds{type}`, `ai_tokens_total{kind}`.
+- D. `AiSuggestion`, идемпотентный потребитель `ticket.ai-analysis.completed`, `RuleBasedClassifier`, `AgentSelector`, запрос нагрузки Q2 (`AgentLoadRepository`), `RoutingService` (алгоритм 1), маршрутизация после коммита при `ai.enabled=false`, `RoutingFallbackJob`, повторное назначение после эскалации и смены классификации (`RoutingService.reclassify` — общий метод для этапа 3b), метрика `tickets_routed_total{method}`.
+- E. `Notification`, `NotificationRecipientResolver`, потребитель `ticket.events`, вставка `ON CONFLICT DO NOTHING`, API `/notifications`.
+- F. Тесты: backend 208 (было 74). Unit: `PiiMaskerTest`, `PromptBuilderTest`, `MockLlmClientTest`, `LlmResponseParserTest`, `RuleBasedClassifierTest`, `AgentSelectorTest`, `RoutingServiceTest`, `NotificationRecipientResolverTest`, `OutboxPublisherTest`, `KafkaHealthIndicatorTest`, `EventJsonTest`. Интеграционные: `TicketRoutingIT` (10), `RulesRoutingIT`, `DeadLetterIT`, `NotificationApiIT`, `ClassificationIT` (Kafka + WireMock вместо OpenRouter).
+- G. `scripts/smoke.sh` ждёт `ASSIGNED` и входит под назначенным агентом (`PASS routed`, `PASS notification for assignee`). В e2e шаг «взять из Неназначенных» убран: взятие покрыто `TicketLifecycleIT` и `TicketRoutingIT.aiResult_afterTake_keepsAssignee`. Дальше работает агент, которого назначила система (ФИО → e-mail в `e2e/support.ts`).
+
+### Дефекты, найденные на стенде
+1. nginx во frontend кэшировал IP ticket-service при старте: после пересоздания контейнера backend все запросы `/api` получали 502. Добавлены `resolver 127.0.0.11` и `proxy_pass` через переменную.
+2. `KafkaHealthIndicator` отвечал 500 вместо 503, когда имя брокера не резолвилось: `AdminClient.create` бросал исключение вне `try`. Исправлено, добавлен тест.
+3. Штатный `LoggingProducerListener` писал в лог начало тела сообщения при ошибке отправки, а в `AiAnalysisRequested` есть тема и описание. Содержимое из логов убрано в обоих сервисах.
+
+### Версии
+- Spring Kafka 4.0.8, kafka-clients 4.1.2, Testcontainers Kafka 2.0.5 (образ `apache/kafka:4.1.2`). Остальное без изменений: Spring Boot 4.0.9, Java 21, PostgreSQL 17, Jackson 3.1.7, WireMock 3.13.2.
+- Frontend без новых зависимостей; `src/api/schema.d.ts` перегенерирован из `docs/api/openapi.json`.
+
+### Отклонения от SPEC
+- **`TicketCreated` уведомляет клиента, хотя он автор действия.** Задание одновременно требует «автора никогда не уведомляем» и «`TicketCreated` → клиенту»; буквально первое правило делает второе пустым. Сделано как подтверждение регистрации обращения, записано в SPEC §7.6.
+- **Уведомление о перегрузке группы имеет тип `TICKET_ESCALATED`.** Отдельного типа в `CHECK` таблицы `notifications` нет, миграцию задание не предусматривает. Заголовок: «TF-…: нет свободных агентов».
+- **`TicketStatusChanged.action = CLASSIFY`.** При смене категории назначенное обращение возвращается в `NEW` и сразу назначается в новой группе. Такого перехода нет в таблице §5, поэтому действие названо по причине. Записано в SPEC §7.4 и §8.
+- **Сериализация Kafka — строки, JSON собирает `EventJson`.** На уровне клиента стоят `StringSerializer` и `ErrorHandlingDeserializer` поверх `StringDeserializer`; конверт разбирается в слушателе, ошибка разбора (`EventFormatException`) не повторяется и уходит в DLT. Так outbox отправляет ровно тот JSON, что сохранён в таблице.
+- **Назначение системой проверяет `TicketStateMachine.assignBySystem`** (только из `NEW`): в автомате `ASSIGN` требовал роль SUPERVISOR.
+- **Эскалация из `ASSIGNED` и `IN_PROGRESS` теперь пишет в историю ещё и `STATUS_CHANGED`** (раньше только `ESCALATED`): каждое событие `TicketStatusChanged` имеет пару в истории.
+- **Индикатор `aiAssistant` не добавлен**: синхронных вызовов ИИ-сервиса на этом этапе нет, он появится на этапе 3b. `AI_SERVICE_URL` и `INTERNAL_API_KEY` в compose уже переданы.
+- **Публикатор outbox прекращает проход после первой ошибки отправки**: при недоступном брокере иначе каждая запись пачки ждала бы таймаут 5 с. Остальные записи остаются `NEW` без увеличения `attempts`.
+- **Метрики `tickets_created_total` и `ticket_transitions_total{action}`** из SPEC §13 не добавлялись: в задании этапа их нет.
+- **Исторические обращения (SPEC §6.4, «появляются на этапе 3»)** не создавались: в `phase-3.md` их нет, по дорожной карте они относятся к этапу 4.
+
+### Как проверить
+```bash
+cd backend && JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./mvnw -B verify
+cd frontend && npm ci && npm run lint && npm run typecheck && npm test && npm run build
+docker compose up --build -d && docker compose ps
+./scripts/smoke.sh
+cd frontend && npm run e2e
+```
+Прогон 15.11.2026:
+```
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0      contracts
+[INFO] Tests run: 147, Failures: 0, Errors: 0, Skipped: 0    ticket-service
+[INFO] Tests run: 58, Failures: 0, Errors: 0, Skipped: 0     ai-assistant-service
+[INFO] BUILD SUCCESS
+```
+Frontend: lint и Prettier чистые, `Tests 43 passed (43)`, сборка без предупреждений. `docker compose ps`: 6 контейнеров `healthy`.
+```
+TicketFlow smoke http://localhost:8081
+PASS health
+PASS login client1
+PASS create ticket 63
+PASS routed to user 14 (Доступ и учётные записи, Первая линия)
+PASS login agent1@ticketflow.by
+PASS notification for assignee
+PASS start
+PASS wait customer
+PASS client reply
+PASS auto resume
+PASS resolve
+PASS close
+PASS foreign ticket 404
+PASS illegal transition 409
+PASS bad password 401
+SMOKE OK
+
+  ✓  1 e2e/access.spec.ts › клиент не входит в администрирование и чужое обращение (5.5s)
+  ✓  2 e2e/access.spec.ts › просроченный access-токен в двух вкладках не завершает сессию (2.1s)
+  ✓  3 e2e/lifecycle.spec.ts › жизненный цикл обращения через nginx (27.9s)
+  3 passed (36.8s)
+```
+
+### Ручная проверка на стенде (`AI_PROVIDER=mock`)
+**Основной сценарий.** `POST /tickets` «Не печатает принтер» → 201, `NEW`. Через 4 с:
+```
+{"number":"TF-000060","status":"ASSIGNED","priority":"MEDIUM","categoryName":"Оборудование","groupName":"Инфраструктура и сеть","assigneeName":"Марина Ковалёва"}
+ai_suggestions:  CLASSIFICATION | APPLIED | HARDWARE | MEDIUM | POSITIVE | 0.920 | mock | mock-keywords-v1 | 415
+ticket_history:  CREATED → AI_APPLIED (Уверенность 0.920) → CATEGORY_CHANGED (Метод: ИИ) → STATUS_CHANGED NEW→ASSIGNED → ASSIGNED (ИИ)
+outbox_events:   TicketCreated, AiAnalysisRequested, TicketStatusChanged, TicketAssigned — все PUBLISHED, attempts 0
+notifications:   client2 TICKET_CREATED, client2 STATUS_CHANGED, agent2 TICKET_ASSIGNED «TF-000060: назначено вам», client2 TICKET_ASSIGNED
+GET /notifications под agent2: {"ticketId":60,"type":"TICKET_ASSIGNED","title":"TF-000060: назначено вам","read":false}
+```
+Сообщения в топиках (`kafka-get-offsets.sh`): `ticket.ai-analysis.requested` 9, `ticket.ai-analysis.completed` 9, `ticket.events` 87, `.DLT` 0. Kafka UI: http://localhost:8090.
+
+**Отказ ИИ-сервиса.** `docker compose stop ai-assistant-service` → `POST /tickets` «Счёт за ноябрь» → 201; readiness ticket-service остаётся `UP`. Через 87 с обращение назначено: «Биллинг и оплата», группа «Биллинг», история `CATEGORY_CHANGED (Метод: правила)` и `ASSIGNED (правила)`, записей `ai_suggestions` нет, `tickets_routed_total{method="RULES"} 1.0`. После `docker compose start` запоздавший результат сохранён как `PENDING`, исполнитель не изменился.
+
+**Отказ Kafka.** `docker compose stop kafka` на 31 с → `POST /tickets` «Не работает VPN» → 201 за 0,09 с. Через 20 с в outbox: `TicketCreated NEW attempts 2`, `AiAnalysisRequested NEW attempts 0`, `outbox_pending 2.0`; readiness `DOWN` (503), liveness `UP`, чтение обращений работает. После запуска брокера все события `PUBLISHED`, обращение маршрутизировано через 36 с после создания (метод ИИ, «Сеть и интернет», приоритет HIGH). События не потеряны (NFR-03).
+
+**Реальная модель.** Пропущено: в `.env` нет `LLM_API_KEY`, стенд работает с `AI_PROVIDER=mock`. Путь OpenRouter проверен только `ClassificationIT` на WireMock.
+
+### Известные ограничения
+- При `ai.enabled=false` ответ `POST /tickets` содержит статус `NEW`: маршрутизация выполняется после коммита, результат виден следующим запросом.
+- Резервная джоба берёт 100 самых старых неназначенных обращений за проход. Если столько обращений застряло из-за перегрузки, более новые дождутся следующих проходов.
+- Карточка обращения в интерфейсе сама не обновляется: назначенного исполнителя клиент видит после перезагрузки страницы. ИИ-панель и колокольчик — этап 3b.
+- В интеграционных тестах фоновые задачи маршрутизации выключены настройками профиля `test` (`after-commit-enabled`, `fallback.enabled`), чтобы проверки взятия (`TAKE`) не зависели от них; `RulesRoutingIT` и `TicketRoutingIT` включают или вызывают их явно.
+- На стенде закрыты 20 тестовых обращений `E2E …`, оставшихся от отладки этапа 2b: резервная маршрутизация раздала их агентам первой линии, и нагрузка подошла к лимиту 15. Сами записи остались в БД.
+
