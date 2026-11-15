@@ -1,0 +1,7 @@
+ticketflow:
+  kafka:
+    retry-initial-interval: 50ms
+    retry-max-attempts: 3
+  ai:
+    mock:
+      latency-ms: 0
