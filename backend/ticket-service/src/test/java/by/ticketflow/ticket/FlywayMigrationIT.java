@@ -32,8 +32,11 @@ class FlywayMigrationIT extends IntegrationTestBase {
                 """, String.class);
         assertThat(present).containsAll(TABLES);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM roles", Integer.class)).isEqualTo(4);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM support_groups", Integer.class)).isEqualTo(4);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM categories", Integer.class)).isEqualTo(8);
+        // Другие тесты набора создают свои группы и категории, поэтому проверяются сами справочные записи.
+        assertThat(jdbc.queryForList("SELECT name FROM support_groups", String.class))
+                .contains("Первая линия", "Инфраструктура и сеть", "Прикладная поддержка", "Биллинг");
+        assertThat(jdbc.queryForList("SELECT code FROM categories", String.class))
+                .contains("ACCESS", "NETWORK", "EMAIL", "HARDWARE", "SOFTWARE", "BILLING", "OUTAGE", "GENERAL");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM sla_policies", Integer.class)).isEqualTo(4);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM system_settings", Integer.class)).isEqualTo(6);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM category_keywords", Integer.class)).isGreaterThanOrEqualTo(48);

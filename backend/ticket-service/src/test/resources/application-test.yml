@@ -10,6 +10,12 @@ ticketflow:
     retry-backoff: 20ms
     sync-on-startup: false
     resync-enabled: false
+  assistant:
+    base-url: http://127.0.0.1:9
+    api-key: test-internal-key
+    connect-timeout: 300ms
+    read-timeout: 800ms
+    retry-backoff: 20ms
   kafka:
     retry-initial-interval: 50ms
     retry-max-attempts: 3
@@ -19,4 +25,10 @@ ticketflow:
     # Тесты включают маршрутизацию явно: иначе проверки взятия (TAKE) зависели бы от фоновых задач.
     after-commit-enabled: false
     fallback:
+      enabled: false
+
+management:
+  health:
+    # ИИ-сервиса в тестах нет: его индикатор не должен влиять на /actuator/health.
+    aiAssistant:
       enabled: false
