@@ -1,0 +1,185 @@
+import { expect, test } from '@playwright/test'
+
+import {
+  createTicket,
+  ensureShots,
+  login,
+  logout,
+  openFound,
+  password,
+  search,
+  settled,
+  shot,
+} from './support'
+
+test.beforeAll(ensureShots)
+
+test('жизненный цикл обращения через nginx', async ({ page, context }) => {
+  const stamp = Date.now()
+  const first = `E2E ${stamp}`
+  const second = `E2E ${stamp} переназначение`
+
+  await test.step('гость видит вход и регистрацию', async () => {
+    await page.goto('/login')
+    await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
+    await shot(page, '01-login.png')
+    await page.goto('/register')
+    await expect(page.getByRole('button', { name: 'Создать учётную запись' })).toBeVisible()
+    await shot(page, '02-register.png')
+    await login(page, 'client1@ticketflow.by')
+  })
+
+  await test.step('клиент создаёт обращение', async () => {
+    await page.getByRole('menuitem', { name: 'Мои обращения' }).click()
+    await expect(page.getByRole('columnheader', { name: 'Номер' })).toBeVisible()
+    await shot(page, '03-client-tickets.png')
+    await page.getByRole('menuitem', { name: 'Новое обращение' }).click()
+    await expect(page.getByRole('textbox', { name: 'Тема' })).toBeVisible()
+    await shot(page, '04-new-ticket.png')
+    await createTicket(page, first)
+    await shot(page, '05-client-ticket-card.png')
+    await logout(page)
+  })
+
+  await test.step('агент берёт обращение и запрашивает информацию', async () => {
+    await login(page, 'agent1@ticketflow.by')
+    await page.getByRole('tab', { name: 'Неназначенные' }).click()
+    await search(page, first)
+    const take = page.getByRole('row', { name: first }).getByRole('button', { name: 'Взять' })
+    await expect(take).toBeVisible()
+    await shot(page, '06-agent-queue.png')
+    await take.click()
+    await expect(take).toHaveCount(0)
+    await page.getByRole('tab', { name: 'Мои' }).click()
+    await openFound(page, first)
+    await shot(page, '07-agent-ticket-card.png')
+    await page.getByRole('button', { name: 'Начать работу' }).click()
+    await expect(page.getByText('В работе').first()).toBeVisible()
+    await page.getByRole('button', { name: 'Запросить информацию' }).click()
+    const dialog = await settled(page.getByRole('dialog'))
+    await shot(page, '08-action-modal-wait.png')
+    await dialog
+      .getByRole('textbox', { name: 'Комментарий или причина' })
+      .fill('Уточните, пожалуйста, путь к папке.')
+    await dialog.getByRole('button', { name: 'Подтвердить' }).click()
+    await expect(page.getByText('Ожидает клиента').first()).toBeVisible()
+    await logout(page)
+  })
+
+  await test.step('ответ клиента возвращает обращение в работу, агент закрывает его', async () => {
+    await login(page, 'client1@ticketflow.by')
+    await openFound(page, first)
+    await page.getByRole('tab', { name: 'Переписка' }).click()
+    await page
+      .getByRole('textbox', { name: 'Сообщение' })
+      .fill('Папка projects/alpha, нужен доступ на чтение.')
+    await page.getByRole('button', { name: 'Отправить' }).click()
+    await expect(page.getByText('В работе').first()).toBeVisible()
+    await logout(page)
+
+    await login(page, 'agent1@ticketflow.by')
+    await page.getByRole('tab', { name: 'Мои' }).click()
+    await openFound(page, first)
+    await page.getByRole('button', { name: 'Решить' }).click()
+    const resolve = page.getByRole('dialog')
+    await resolve
+      .getByRole('textbox', { name: 'Комментарий или причина' })
+      .fill('Права на чтение выданы.')
+    await resolve.getByRole('button', { name: 'Подтвердить' }).click()
+    await expect(page.getByText('Решено').first()).toBeVisible()
+    await logout(page)
+
+    await login(page, 'client1@ticketflow.by')
+    await openFound(page, first)
+    await page.getByRole('button', { name: 'Оценить' }).click()
+    const rate = page.getByRole('dialog')
+    await rate.getByRole('radio').nth(4).click()
+    await rate.getByRole('textbox', { name: 'Комментарий' }).fill('Спасибо, папка открылась.')
+    await rate.getByRole('button', { name: 'Подтвердить' }).click()
+    await page.getByRole('button', { name: 'Подтвердить решение' }).click()
+    await expect(page.getByText('Закрыто').first()).toBeVisible()
+  })
+
+  await test.step('руководитель переназначает второе обращение', async () => {
+    await createTicket(page, second)
+    await logout(page)
+    await login(page, 'agent1@ticketflow.by')
+    await page.getByRole('tab', { name: 'Неназначенные' }).click()
+    await search(page, second)
+    const takeSecond = page
+      .getByRole('row', { name: second })
+      .getByRole('button', { name: 'Взять' })
+    await takeSecond.click()
+    await expect(takeSecond).toHaveCount(0)
+    await page.getByRole('tab', { name: 'Мои' }).click()
+    await openFound(page, second)
+    await page.getByRole('button', { name: 'Начать работу' }).click()
+    await expect(page.getByText('В работе').first()).toBeVisible()
+    await page.getByRole('button', { name: 'Эскалировать' }).click()
+    await settled(page.getByRole('dialog'))
+    await shot(page, '09-escalate-modal.png')
+    await page.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await logout(page)
+
+    await login(page, 'supervisor@ticketflow.by')
+    await search(page, second)
+    await expect(page.getByText(second, { exact: true })).toBeVisible()
+    await shot(page, '10-supervisor-all.png')
+    await openFound(page, second)
+    await page.getByRole('button', { name: 'Переназначить' }).click()
+    const assign = await settled(page.getByRole('dialog'))
+    await shot(page, '11-reassign-modal.png')
+    await assign.getByRole('combobox', { name: 'Агент' }).click()
+    await page.getByText('Павел Гринь', { exact: true }).click()
+    await assign.getByRole('button', { name: 'Подтвердить' }).click()
+    await expect(assign).toHaveCount(0)
+    await expect(page.getByRole('cell', { name: 'Павел Гринь' })).toBeVisible()
+    await expect(page.getByText('В работе').first()).toBeVisible()
+    await logout(page)
+  })
+
+  await test.step('администратор открывает справочники и создаёт сотрудника', async () => {
+    await login(page, 'admin@ticketflow.by')
+    await page.getByRole('button', { name: 'Создать сотрудника' }).click()
+    const dialog = page.getByRole('dialog')
+    const email = `e2e-${stamp}@ticketflow.test`
+    await dialog.getByRole('textbox', { name: 'ФИО' }).fill('E2E Агент')
+    await dialog.getByRole('textbox', { name: 'E-mail' }).fill(email)
+    await dialog.getByRole('textbox', { name: 'Пароль' }).fill(password)
+    await dialog.getByRole('button', { name: 'Создать' }).click()
+    await expect(page.getByText(email)).toBeVisible()
+    // В кадре остаются только демо-учётки и сотрудник этого прогона.
+    await page.getByPlaceholder('Поиск').fill('ticketflow')
+    await expect(page).toHaveURL((url) => url.searchParams.get('q') === 'ticketflow')
+    await expect(page.getByText(email)).toBeVisible()
+    await shot(page, '12-admin-users.png')
+
+    await page.getByRole('menuitem', { name: 'Группы' }).click()
+    await expect(page.getByText('Первая линия')).toBeVisible()
+    await shot(page, '13-admin-groups.png')
+    await page.getByRole('menuitem', { name: 'Категории' }).click()
+    await expect(page.getByText('Доступ и учётные записи')).toBeVisible()
+    await shot(page, '14-admin-categories.png')
+    await page.getByRole('menuitem', { name: 'SLA-политики' }).click()
+    await expect(page.getByText('Критический')).toBeVisible()
+    await shot(page, '15-admin-sla.png')
+    await page.getByRole('menuitem', { name: 'Календарь' }).click()
+    await expect(page.getByRole('button', { name: 'Синхронизировать год' })).toBeVisible()
+    await expect(page.getByText('январь')).toBeVisible()
+    await shot(page, '16-admin-calendar.png')
+    await page.getByRole('menuitem', { name: 'Настройки' }).click()
+    await expect(page.getByText('routing.max_active_tickets_per_agent')).toBeVisible()
+    await shot(page, '17-admin-settings.png')
+  })
+
+  await test.step('выход отзывает refresh-cookie', async () => {
+    const saved = (await context.cookies()).find((cookie) => cookie.name === 'refresh_token')
+    expect(saved?.value).toBeTruthy()
+    await logout(page)
+    const response = await page.request.post('/api/v1/auth/refresh', {
+      headers: { Cookie: `refresh_token=${saved?.value}` },
+    })
+    expect(response.status()).toBe(401)
+  })
+})
