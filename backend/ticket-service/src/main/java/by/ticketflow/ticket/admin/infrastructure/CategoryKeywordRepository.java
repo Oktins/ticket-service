@@ -9,5 +9,9 @@ public interface CategoryKeywordRepository extends JpaRepository<CategoryKeyword
 
     List<CategoryKeyword> findByCategoryIdOrderByKeywordAsc(Long categoryId);
 
+    @org.springframework.data.jpa.repository.Query(
+            "select keyword from CategoryKeyword keyword join fetch keyword.category category where category.active = true")
+    List<CategoryKeyword> findAllOfActiveCategories();
+
     void deleteByCategoryId(Long categoryId);
 }

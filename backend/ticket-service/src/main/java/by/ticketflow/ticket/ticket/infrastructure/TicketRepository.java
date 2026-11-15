@@ -22,6 +22,16 @@ public interface TicketRepository extends JpaRepository<Ticket, Long>, JpaSpecif
 
     long countByAssignee_IdAndStatusIn(Long assigneeId, Collection<TicketStatus> statuses);
 
+    /** Новые обращения без исполнителя, созданные не позже указанного момента (для резервной маршрутизации). */
+    @org.springframework.data.jpa.repository.Query("""
+            select ticket.id from Ticket ticket
+            where ticket.status = by.ticketflow.ticket.common.domain.TicketStatus.NEW
+              and ticket.assignee is null
+              and ticket.createdAt <= :createdBefore
+            order by ticket.createdAt, ticket.id
+            """)
+    java.util.List<Long> findUnroutedIds(java.time.Instant createdBefore, org.springframework.data.domain.Pageable pageable);
+
     boolean existsByCategory_Id(Long categoryId);
 
     boolean existsBySupportGroup_Id(Long groupId);

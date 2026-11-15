@@ -2,6 +2,7 @@ package by.ticketflow.ticket.common.config;
 
 import by.ticketflow.ticket.calendar.domain.IsDayOffResponseParser;
 import by.ticketflow.ticket.sla.domain.BusinessDayClassifier;
+import by.ticketflow.ticket.routing.domain.RuleBasedClassifier;
 import by.ticketflow.ticket.sla.domain.SlaCalculator;
 import by.ticketflow.ticket.ticket.domain.TicketStateMachine;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -39,6 +40,11 @@ public class AppConfig {
     @Bean
     public SlaCalculator slaCalculator(BusinessDayClassifier days) {
         return new SlaCalculator(days);
+    }
+
+    @Bean
+    public RuleBasedClassifier ruleBasedClassifier() {
+        return new RuleBasedClassifier();
     }
 
     @Bean

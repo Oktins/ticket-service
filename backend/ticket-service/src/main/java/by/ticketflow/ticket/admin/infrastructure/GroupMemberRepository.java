@@ -29,5 +29,16 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, GroupM
             """)
     List<GroupMember> findActiveAgents(Long groupId, UserStatus status, UserRole role);
 
+    @Query("""
+            select user.id from GroupMember member
+            join member.user user
+            join user.role role
+            where member.id.groupId = :groupId
+              and user.status = :status
+              and role.code = :role
+            order by user.id
+            """)
+    List<Long> findUserIds(Long groupId, UserStatus status, UserRole role);
+
     void deleteByIdGroupIdAndIdUserId(Long groupId, Long userId);
 }

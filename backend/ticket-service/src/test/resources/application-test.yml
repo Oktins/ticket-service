@@ -10,3 +10,13 @@ ticketflow:
     retry-backoff: 20ms
     sync-on-startup: false
     resync-enabled: false
+  kafka:
+    retry-initial-interval: 50ms
+    retry-max-attempts: 3
+  outbox:
+    poll-interval: 200ms
+  routing:
+    # Тесты включают маршрутизацию явно: иначе проверки взятия (TAKE) зависели бы от фоновых задач.
+    after-commit-enabled: false
+    fallback:
+      enabled: false

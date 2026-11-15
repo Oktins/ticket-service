@@ -181,6 +181,53 @@ public class CatalogAdminService {
         return category;
     }
 
+    /** Категория с группой по умолчанию; пусто, если такой нет. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<Category> findCategory(Long id) {
+        return id == null ? java.util.Optional.empty() : categoryRepository.findWithGroupById(id);
+    }
+
+    /** Категория для маршрутизации: пусто, если её нет или она неактивна. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<Category> findActiveCategory(Long id) {
+        if (id == null) {
+            return java.util.Optional.empty();
+        }
+        return categoryRepository.findWithGroupById(id).filter(Category::isActive);
+    }
+
+    /**
+     * Активные категории с ключевыми словами для классификации по правилам.
+     * Результат кэшируется вместе со справочником категорий.
+     */
+    @Cacheable(cacheNames = CacheConfig.CATEGORIES, key = "'rules'")
+    @Transactional(readOnly = true)
+    public List<CategoryRulesView> categoryRules() {
+        java.util.Map<Long, java.util.Map<String, Integer>> keywords = new java.util.HashMap<>();
+        for (CategoryKeyword keyword : keywordRepository.findAllOfActiveCategories()) {
+            keywords.computeIfAbsent(keyword.getCategory().getId(), id -> new java.util.LinkedHashMap<>())
+                    .put(keyword.getKeyword(), (int) keyword.getWeight());
+        }
+        return categoryRepository.findByActiveTrueOrderByNameAsc().stream()
+                .map(category -> new CategoryRulesView(
+                        category.getId(), category.getCode(),
+                        java.util.Map.copyOf(keywords.getOrDefault(category.getId(), java.util.Map.of()))))
+                .toList();
+    }
+
+    /**
+     * Руководители группы: активные SUPERVISOR из её состава, а если таких нет — все активные руководители.
+     */
+    @Transactional(readOnly = true)
+    public List<Long> supervisorIdsOf(Long groupId) {
+        List<Long> members = groupId == null
+                ? List.of()
+                : memberRepository.findUserIds(groupId, UserStatus.ACTIVE, UserRole.SUPERVISOR);
+        return members.isEmpty()
+                ? userRepository.findIdsByRoleAndStatus(UserRole.SUPERVISOR, UserStatus.ACTIVE)
+                : members;
+    }
+
     @Transactional(readOnly = true)
     public SupportGroup requireActiveGroup(Long id) {
         SupportGroup group = requireGroup(id);
@@ -270,6 +317,7 @@ public class CatalogAdminService {
                 .toList();
     }
 
+    @CacheEvict(cacheNames = CacheConfig.CATEGORIES, allEntries = true)
     @Transactional
     public List<KeywordResponse> replaceKeywords(Long categoryId, List<KeywordItem> items) {
         Category category = categoryRepository.findById(categoryId)

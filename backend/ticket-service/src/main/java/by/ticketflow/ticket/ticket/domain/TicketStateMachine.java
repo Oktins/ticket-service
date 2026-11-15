@@ -35,6 +35,18 @@ public final class TicketStateMachine {
         };
     }
 
+    /**
+     * Назначение системой (алгоритм маршрутизации): допустимо только для нового обращения.
+     * Проверку, что исполнитель — активный агент группы, выполняет сам алгоритм при отборе кандидатов.
+     */
+    public TicketStatus assignBySystem(TicketStatus status) {
+        if (status != TicketStatus.NEW) {
+            throw new IllegalTransitionException(
+                    "Переход ASSIGN из статуса " + status + " запрещён для системы (ASSIGN)");
+        }
+        return TicketStatus.ASSIGNED;
+    }
+
     private TicketStatus assign(TransitionCommand command) {
         requireStatus(command, TicketStatus.NEW, TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS, TicketStatus.WAITING_CUSTOMER);
         requireRole(command, UserRole.SUPERVISOR);

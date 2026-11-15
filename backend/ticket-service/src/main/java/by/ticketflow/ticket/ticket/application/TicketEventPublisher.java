@@ -59,9 +59,13 @@ public class TicketEventPublisher {
     }
 
     public void statusChanged(Ticket ticket, TicketStatus oldStatus, TicketAction action, Long actorId) {
+        statusChanged(ticket, oldStatus, action.name(), actorId);
+    }
+
+    public void statusChanged(Ticket ticket, TicketStatus oldStatus, String action, Long actorId) {
         ticketEvent(ticket, EventTypes.TICKET_STATUS_CHANGED, new TicketStatusChanged(
                 ticket.getId(), ticket.getNumber(), clientId(ticket), groupId(ticket), assigneeId(ticket),
-                priority(ticket), actorId, oldStatus.name(), ticket.getStatus().name(), action.name()));
+                priority(ticket), actorId, oldStatus.name(), ticket.getStatus().name(), action));
     }
 
     public void commentAdded(Ticket ticket, TicketComment comment, UserRole authorRole, Long actorId) {

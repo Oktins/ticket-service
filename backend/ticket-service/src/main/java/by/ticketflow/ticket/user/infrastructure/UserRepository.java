@@ -20,4 +20,8 @@ public interface UserRepository extends JpaRepository<UserAccount, Long>, JpaSpe
     boolean existsByEmail(String email);
 
     long countByRole_CodeAndStatus(UserRole role, UserStatus status);
+
+    @org.springframework.data.jpa.repository.Query(
+            "select user.id from UserAccount user where user.role.code = :role and user.status = :status order by user.id")
+    java.util.List<Long> findIdsByRoleAndStatus(UserRole role, UserStatus status);
 }

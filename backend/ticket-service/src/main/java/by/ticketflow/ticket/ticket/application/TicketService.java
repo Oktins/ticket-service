@@ -22,6 +22,9 @@ import by.ticketflow.ticket.common.exception.BusinessRuleViolationException;
 import by.ticketflow.ticket.common.exception.ConflictException;
 import by.ticketflow.ticket.common.security.CurrentUser;
 import by.ticketflow.ticket.common.security.SecurityUtils;
+import by.ticketflow.ticket.routing.application.RoutingMethod;
+import by.ticketflow.ticket.routing.application.RoutingService;
+import by.ticketflow.ticket.routing.application.TicketRoutingRequested;
 import by.ticketflow.ticket.sla.application.SlaService;
 import by.ticketflow.ticket.ticket.api.TicketDtos.AssignRequest;
 import by.ticketflow.ticket.ticket.api.TicketDtos.ClassificationRequest;
@@ -51,6 +54,7 @@ import by.ticketflow.ticket.user.domain.UserAccount;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -82,6 +86,8 @@ public class TicketService {
     private final SlaService slaService;
     private final SettingsService settings;
     private final TicketEventPublisher events;
+    private final RoutingService routing;
+    private final ApplicationEventPublisher applicationEvents;
     private final Clock clock;
 
     @Transactional
@@ -117,6 +123,9 @@ public class TicketService {
                     .map(category -> new AiAnalysisRequested.CategoryRef(
                             category.id(), category.code(), category.name(), category.description()))
                     .toList());
+        } else {
+            // ИИ выключен: маршрутизация по правилам сразу после коммита.
+            applicationEvents.publishEvent(new TicketRoutingRequested(saved.getId()));
         }
         withNumber(saved, () -> log.info("Ticket {} created by user {}", saved.getNumber(), actor.id()));
         return details(saved, actor);
@@ -209,6 +218,7 @@ public class TicketService {
                 .transit(stateMachine);
         String oldGroup = ticket.getSupportGroup() == null ? null : ticket.getSupportGroup().getName();
         Long oldGroupId = ticket.getSupportGroup() == null ? null : ticket.getSupportGroup().getId();
+        Long previousAssignee = ticket.getAssignee() == null ? null : ticket.getAssignee().getId();
         TicketStatus previous = ticket.getStatus();
         ticket.setSupportGroup(target);
         ticket.setAssignee(null);
@@ -221,6 +231,8 @@ public class TicketService {
             events.statusChanged(ticket, previous, TicketAction.ESCALATE, actor.id());
         }
         events.escalated(ticket, oldGroupId, target.getId(), actor.id());
+        // FR-20: повторная маршрутизация внутри новой группы; категория не меняется.
+        routing.assignWithinGroup(ticket, RoutingMethod.RULES, previousAssignee);
         withNumber(ticket, () -> log.info("Ticket {} escalated to group {} by {}", ticket.getNumber(), target.getId(), actor.id()));
         return details(ticket, actor);
     }
@@ -237,26 +249,8 @@ public class TicketService {
             throw new BusinessRuleViolationException("Укажите категорию или приоритет");
         }
         String reason = TicketSupport.clip(request.reason(), 1000);
-        boolean changed = false;
-        if (request.categoryId() != null) {
-            Category category = catalog.requireActiveCategory(request.categoryId());
-            String old = ticket.getCategory() == null ? null : ticket.getCategory().getCode();
-            if (ticket.getCategory() == null || !ticket.getCategory().getId().equals(category.getId())) {
-                ticket.setCategory(category);
-                if (ticket.getSupportGroup() == null) {
-                    ticket.setSupportGroup(category.getDefaultGroup());
-                }
-                history(ticket, HistoryEventType.CATEGORY_CHANGED, old, category.getCode(), actor.id(), reason);
-                changed = true;
-            }
-        }
-        if (request.priority() != null && request.priority() != ticket.getPriority()) {
-            String old = ticket.getPriority().name();
-            ticket.setPriority(request.priority());
-            slaService.recalculate(ticket, ticket.getCreatedAt());
-            history(ticket, HistoryEventType.PRIORITY_CHANGED, old, request.priority().name(), actor.id(), reason);
-            changed = true;
-        }
+        Category category = request.categoryId() == null ? null : catalog.requireActiveCategory(request.categoryId());
+        boolean changed = routing.reclassify(ticket, category, request.priority(), actor.id(), reason);
         if (!changed) {
             throw new BusinessRuleViolationException("Классификация не изменилась");
         }
@@ -434,15 +428,7 @@ public class TicketService {
     }
 
     private void history(Ticket ticket, HistoryEventType type, String oldValue, String newValue, Long actorId, String comment) {
-        TicketHistory event = new TicketHistory();
-        event.setTicket(ticket);
-        event.setEventType(type);
-        event.setOldValue(TicketSupport.clip(oldValue, 100));
-        event.setNewValue(TicketSupport.clip(newValue, 100));
-        event.setActorId(actorId);
-        event.setComment(TicketSupport.clip(comment, 1000));
-        event.setCreatedAt(clock.instant());
-        historyRepository.save(event);
+        support.history(ticket, type, oldValue, newValue, actorId, comment);
     }
 
     private TicketDetailsResponse details(Ticket ticket, CurrentUser actor) {

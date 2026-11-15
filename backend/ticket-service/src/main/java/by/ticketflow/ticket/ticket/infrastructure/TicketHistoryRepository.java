@@ -11,5 +11,7 @@ public interface TicketHistoryRepository extends JpaRepository<TicketHistory, Lo
 
     List<TicketHistory> findByTicketIdOrderByCreatedAtAsc(Long ticketId);
 
+    boolean existsByTicketIdAndEventType(Long ticketId, HistoryEventType eventType);
+
     List<TicketHistory> findByTicketIdAndEventTypeInOrderByCreatedAtAsc(Long ticketId, Collection<HistoryEventType> types);
 }
