@@ -1,15 +1,43 @@
 spring:
   application:
     name: ai-assistant-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
+        # Вызов LLM с повторами может занять больше минуты.
+        max.poll.interval.ms: 600000
+        max.poll.records: 5
+    listener:
+      observation-enabled: true
+      missing-topics-fatal: false
+    template:
+      observation-enabled: true
 
 server:
   port: 8082
+  error:
+    include-stacktrace: never
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   endpoint:
     health:
       probes:
@@ -20,11 +48,35 @@ management:
       enabled: true
     readinessstate:
       enabled: true
+  tracing:
+    sampling:
+      probability: 1.0
 
 info:
   app:
     name: TicketFlow ai-assistant-service
-    description: Каркас сервиса ИИ-ассистента
+    description: ИИ-классификация обращений через LLM
+
+ticketflow:
+  kafka:
+    retry-initial-interval: 1s
+    retry-multiplier: 2.0
+    retry-max-attempts: 3
+    send-timeout: 5s
+  ai:
+    provider: ${AI_PROVIDER:mock}
+    llm:
+      base-url: ${LLM_BASE_URL:https://openrouter.ai/api/v1}
+      api-key: ${LLM_API_KEY:}
+      model: ${LLM_MODEL:openai/gpt-4o-mini}
+      max-tokens: 400
+      temperature: 0.1
+      connect-timeout: 5s
+      read-timeout: 30s
+      max-retries: 2
+      retry-backoff: 1s
+    mock:
+      latency-ms: 400
 
 logging:
   structured:

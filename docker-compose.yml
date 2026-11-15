@@ -77,12 +77,18 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-ticketflow}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-ticketflow}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-ticketflow}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AI_SERVICE_URL: http://ai-assistant-service:8082
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev-only-internal-api-key-change}
       TZ: Europe/Minsk
     depends_on:
       postgres:
         condition: service_healthy
+      kafka:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health"]
+      # Группа readiness: только db и kafka. Недоступность ИИ-сервиса контейнер не роняет (NFR-04).
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health/readiness"]
       interval: 10s
       timeout: 5s
       retries: 18
@@ -110,7 +116,16 @@ services:
     ports:
       - "8082:8082"
     environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://openrouter.ai/api/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-openai/gpt-4o-mini}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev-only-internal-api-key-change}
       TZ: Europe/Minsk
+    depends_on:
+      kafka:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8082/actuator/health"]
       interval: 10s

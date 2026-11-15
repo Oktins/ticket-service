@@ -2,11 +2,13 @@ package by.ticketflow.ai;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
 /**
- * Каркас ИИ-ассистента. Бизнес-логика, Kafka и вызовы LLM подключаются на этапе 3.
+ * ИИ-ассистент: получает запросы на анализ обращений из Kafka, вызывает LLM и публикует результат.
  */
 @SpringBootApplication
+@ConfigurationPropertiesScan
 public class AiAssistantApplication {
 
     public static void main(String[] args) {

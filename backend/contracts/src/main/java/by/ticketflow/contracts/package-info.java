@@ -1,5 +1,5 @@
 /**
- * Общие контракты событий Kafka и внутренние DTO между сервисами TicketFlow.
- * Классы событий добавляются на этапе интеграции.
+ * Общие контракты событий Kafka между ticket-service и ai-assistant-service.
+ * Модуль не зависит от Spring: только Java records и Jackson для JSON.
  */
 package by.ticketflow.contracts;

@@ -14,6 +14,29 @@ spring:
   jackson:
     deserialization:
       fail-on-unknown-properties: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      observation-enabled: true
+      missing-topics-fatal: false
+    template:
+      observation-enabled: true
 
 server:
   port: 8081
@@ -30,6 +53,9 @@ management:
       probes:
         enabled: true
       show-details: never
+      group:
+        readiness:
+          include: readinessState,db,kafka
   health:
     livenessstate:
       enabled: true
@@ -61,6 +87,12 @@ ticketflow:
     cookie-secure: ${COOKIE_SECURE:false}
     login-max-attempts: 5
     login-window: 15m
+  kafka:
+    retry-initial-interval: 1s
+    retry-multiplier: 2.0
+    retry-max-attempts: 3
+    send-timeout: 5s
+    health-timeout: 3s
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:8080}
   calendar:
