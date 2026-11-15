@@ -38,6 +38,16 @@ public class SettingsService {
         return Integer.parseInt(getRequired(key));
     }
 
+    @Transactional(readOnly = true)
+    public boolean getBoolean(String key) {
+        return Boolean.parseBoolean(getRequired(key));
+    }
+
+    @Transactional(readOnly = true)
+    public double getDecimal(String key) {
+        return Double.parseDouble(getRequired(key));
+    }
+
     @CacheEvict(cacheNames = CacheConfig.SETTINGS, key = "#key")
     @Transactional
     public SystemSetting update(String key, String rawValue, Long updatedBy) {

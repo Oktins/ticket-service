@@ -1,6 +1,8 @@
 package by.ticketflow.ticket.ticket.application;
 
+import by.ticketflow.contracts.AiAnalysisRequested;
 import by.ticketflow.ticket.admin.application.CatalogAdminService;
+import by.ticketflow.ticket.admin.application.SettingsService;
 import by.ticketflow.ticket.admin.domain.Category;
 import by.ticketflow.ticket.admin.domain.SupportGroup;
 import by.ticketflow.ticket.common.api.PageRequests;
@@ -78,6 +80,8 @@ public class TicketService {
     private final CatalogAdminService catalog;
     private final UserAccountService users;
     private final SlaService slaService;
+    private final SettingsService settings;
+    private final TicketEventPublisher events;
     private final Clock clock;
 
     @Transactional
@@ -107,6 +111,13 @@ public class TicketService {
         slaService.applyInitial(ticket, now);
         Ticket saved = ticketRepository.save(ticket);
         history(saved, HistoryEventType.CREATED, null, TicketStatus.NEW.name(), actor.id(), null);
+        events.created(saved, actor.id());
+        if (settings.getBoolean("ai.enabled")) {
+            events.aiAnalysisRequested(saved, catalog.listActiveCategories().stream()
+                    .map(category -> new AiAnalysisRequested.CategoryRef(
+                            category.id(), category.code(), category.name(), category.description()))
+                    .toList());
+        }
         withNumber(saved, () -> log.info("Ticket {} created by user {}", saved.getNumber(), actor.id()));
         return details(saved, actor);
     }
@@ -162,7 +173,7 @@ public class TicketService {
                 && catalog.isMember(actor.id(), ticket.getSupportGroup().getId());
         TicketStatus next = command(ticket, actor, TicketAction.TAKE, false, false, null, inGroup, support.withinLoad(actor.id()), false)
                 .transit(stateMachine);
-        assign(ticket, users.require(actor.id()), actor, "TAKE", next);
+        assign(ticket, users.require(actor.id()), actor, TicketAction.TAKE, next);
         return details(ticket, actor);
     }
 
@@ -183,7 +194,7 @@ public class TicketService {
         TicketStatus next = command(ticket, actor, TicketAction.ASSIGN, false, false, null, false, false, false)
                 .withTarget(inGroup, agent)
                 .transit(stateMachine);
-        assign(ticket, assignee, actor, "ASSIGN", next);
+        assign(ticket, assignee, actor, TicketAction.ASSIGN, next);
         return details(ticket, actor);
     }
 
@@ -197,12 +208,19 @@ public class TicketService {
         command(ticket, actor, TicketAction.ESCALATE, false, TicketSupport.hasText(reason), target.getId(), false, false, false)
                 .transit(stateMachine);
         String oldGroup = ticket.getSupportGroup() == null ? null : ticket.getSupportGroup().getName();
+        Long oldGroupId = ticket.getSupportGroup() == null ? null : ticket.getSupportGroup().getId();
+        TicketStatus previous = ticket.getStatus();
         ticket.setSupportGroup(target);
         ticket.setAssignee(null);
         ticket.setAssignedAt(null);
         ticket.setStatus(TicketStatus.NEW);
         ticket.setEscalationLevel((short) (ticket.getEscalationLevel() + 1));
         history(ticket, HistoryEventType.ESCALATED, oldGroup, target.getName(), actor.id(), reason);
+        if (previous != TicketStatus.NEW) {
+            history(ticket, HistoryEventType.STATUS_CHANGED, previous.name(), TicketStatus.NEW.name(), actor.id(), reason);
+            events.statusChanged(ticket, previous, TicketAction.ESCALATE, actor.id());
+        }
+        events.escalated(ticket, oldGroupId, target.getId(), actor.id());
         withNumber(ticket, () -> log.info("Ticket {} escalated to group {} by {}", ticket.getNumber(), target.getId(), actor.id()));
         return details(ticket, actor);
     }
@@ -270,6 +288,7 @@ public class TicketService {
         Ticket ticket = access.require(id, actor);
         UserAccount author = users.require(actor.id());
         TicketComment comment = saveComment(ticket, author, request.body().trim(), request.visibility(), CommentSource.MANUAL);
+        events.commentAdded(ticket, comment, actor.role(), actor.id());
         if (request.visibility() == CommentVisibility.PUBLIC && actor.isStaff() && ticket.getFirstRespondedAt() == null) {
             ticket.setFirstRespondedAt(clock.instant());
         }
@@ -352,6 +371,7 @@ public class TicketService {
         if (action != TicketAction.REOPEN) {
             history(ticket, HistoryEventType.STATUS_CHANGED, previous.name(), ticket.getStatus().name(), actor.id(), reason);
         }
+        events.statusChanged(ticket, previous, action, actor.id());
         withNumber(ticket, () -> log.info(
                 "Ticket {} status changed from {} to {} by {}",
                 ticket.getNumber(), previous, ticket.getStatus(), actor.id()));
@@ -363,12 +383,13 @@ public class TicketService {
         slaService.applyPause(ticket, ticket.getSlaPausedAt(), clock.instant());
         ticket.setStatus(TicketStatus.IN_PROGRESS);
         history(ticket, HistoryEventType.STATUS_CHANGED, previous.name(), TicketStatus.IN_PROGRESS.name(), actor.id(), null);
+        events.statusChanged(ticket, previous, TicketAction.RESUME, actor.id());
         withNumber(ticket, () -> log.info(
                 "Ticket {} status changed from {} to {} by {}",
                 ticket.getNumber(), previous, ticket.getStatus(), actor.id()));
     }
 
-    private void assign(Ticket ticket, UserAccount assignee, CurrentUser actor, String method, TicketStatus nextStatus) {
+    private void assign(Ticket ticket, UserAccount assignee, CurrentUser actor, TicketAction action, TicketStatus nextStatus) {
         TicketStatus previous = ticket.getStatus();
         Long previousAssignee = ticket.getAssignee() == null ? null : ticket.getAssignee().getId();
         ticket.setAssignee(assignee);
@@ -376,18 +397,21 @@ public class TicketService {
         ticket.setStatus(nextStatus);
         if (previous != nextStatus) {
             history(ticket, HistoryEventType.STATUS_CHANGED, previous.name(), nextStatus.name(), actor.id(), null);
+            events.statusChanged(ticket, previous, action, actor.id());
         }
+        events.assigned(ticket, previousAssignee, action == TicketAction.TAKE ? "TAKE" : "MANUAL", actor.id());
         history(ticket, HistoryEventType.ASSIGNED,
                 previousAssignee == null ? null : Long.toString(previousAssignee),
                 Long.toString(assignee.getId()),
                 actor.id(),
                 null);
         withNumber(ticket, () -> log.info(
-                "Ticket {} assigned to user {} by {}", ticket.getNumber(), assignee.getId(), method));
+                "Ticket {} assigned to user {} by {}", ticket.getNumber(), assignee.getId(), action));
     }
 
     private void addPublicStaffComment(Ticket ticket, CurrentUser actor, String body) {
-        saveComment(ticket, users.require(actor.id()), body, CommentVisibility.PUBLIC, CommentSource.MANUAL);
+        TicketComment comment = saveComment(ticket, users.require(actor.id()), body, CommentVisibility.PUBLIC, CommentSource.MANUAL);
+        events.commentAdded(ticket, comment, actor.role(), actor.id());
         if (ticket.getFirstRespondedAt() == null) {
             ticket.setFirstRespondedAt(clock.instant());
         }
