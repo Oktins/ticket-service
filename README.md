@@ -57,3 +57,19 @@ cd backend && ./mvnw -B verify
 ```
 
 Нужны `curl` и `jq`. Другой адрес API: `BASE_URL=http://localhost:8081 ./scripts/smoke.sh`. Агент первой линии в демо-данных — `agent1@ticketflow.by`.
+
+## Сквозной тест (Playwright)
+
+Проверяет весь стек через nginx на `http://localhost:8080`: вход четырёх ролей, жизненный цикл обращения, переназначение, администрирование, выход, права доступа и обновление токена в двух вкладках. Заодно сохраняет 17 скриншотов в `docs/screenshots/`.
+
+```bash
+docker compose up --build -d          # стек с демо-данными; пересборка обязательна после правок frontend
+cd frontend
+npm ci
+npx playwright install chromium       # один раз
+npm run e2e
+```
+
+Другой адрес: `E2E_BASE_URL=http://host:port npm run e2e`. Тест создаёт только собственные данные (обращения с темой `E2E <timestamp>` и сотрудника `e2e-<timestamp>@ticketflow.test`) и ничего не удаляет. Учётные записи сценария: `client1@ticketflow.by`, `client2@ticketflow.by`, `agent1@ticketflow.by`, `supervisor@ticketflow.by`, `admin@ticketflow.by`, пароль `Demo1234!`.
+
+Backend собирается на JDK 21. Если по умолчанию стоит другая версия: `JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./mvnw -B verify`.
