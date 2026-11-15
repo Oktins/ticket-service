@@ -3,6 +3,8 @@ package by.ticketflow.ticket.ticket.application;
 import by.ticketflow.contracts.AiAnalysisRequested;
 import by.ticketflow.ticket.admin.application.CatalogAdminService;
 import by.ticketflow.ticket.admin.application.SettingsService;
+import by.ticketflow.ticket.assistant.application.AiSuggestionService;
+import by.ticketflow.ticket.assistant.application.AssistantService;
 import by.ticketflow.ticket.admin.domain.Category;
 import by.ticketflow.ticket.admin.domain.SupportGroup;
 import by.ticketflow.ticket.common.api.PageRequests;
@@ -87,6 +89,8 @@ public class TicketService {
     private final SettingsService settings;
     private final TicketEventPublisher events;
     private final RoutingService routing;
+    private final AssistantService assistant;
+    private final AiSuggestionService aiSuggestions;
     private final ApplicationEventPublisher applicationEvents;
     private final Clock clock;
 
@@ -104,7 +108,13 @@ public class TicketService {
         ticket.setDescription(request.description().trim());
         ticket.setStatus(TicketStatus.NEW);
         ticket.setPriority(Priority.MEDIUM);
-        ticket.setChannel(TicketChannel.PORTAL);
+        if (request.assistantSuggestionId() != null) {
+            // Обращение создано после ответа ассистента: ответ должен принадлежать этому клиенту.
+            assistant.requireOwnAnswer(request.assistantSuggestionId(), actor.id());
+            ticket.setChannel(TicketChannel.AI_ASSISTANT);
+        } else {
+            ticket.setChannel(TicketChannel.PORTAL);
+        }
         ticket.setClient(client);
         ticket.setSlaStatus(SlaStatus.ON_TRACK);
         ticket.setCreatedAt(now);
@@ -276,12 +286,18 @@ public class TicketService {
         if (actor.role() == UserRole.CLIENT && request.visibility() == CommentVisibility.INTERNAL) {
             throw new BusinessRuleViolationException("Клиент не может оставлять внутренние комментарии");
         }
-        if (request.aiSuggestionId() != null) {
-            throw new BusinessRuleViolationException("Привязка комментария к подсказке ИИ появится на следующем этапе");
+        boolean fromDraft = request.aiSuggestionId() != null;
+        if (fromDraft && !actor.isStaff()) {
+            throw new AccessDeniedBusinessException("Черновик ИИ отправляет сотрудник");
         }
         Ticket ticket = access.require(id, actor);
         UserAccount author = users.require(actor.id());
-        TicketComment comment = saveComment(ticket, author, request.body().trim(), request.visibility(), CommentSource.MANUAL);
+        TicketComment comment = saveComment(ticket, author, request.body().trim(), request.visibility(),
+                fromDraft ? CommentSource.AI_DRAFT : CommentSource.MANUAL);
+        if (fromDraft) {
+            comment.setAiSuggestionId(request.aiSuggestionId());
+            aiSuggestions.useDraft(request.aiSuggestionId(), ticket, comment, actor.id());
+        }
         events.commentAdded(ticket, comment, actor.role(), actor.id());
         if (request.visibility() == CommentVisibility.PUBLIC && actor.isStaff() && ticket.getFirstRespondedAt() == null) {
             ticket.setFirstRespondedAt(clock.instant());

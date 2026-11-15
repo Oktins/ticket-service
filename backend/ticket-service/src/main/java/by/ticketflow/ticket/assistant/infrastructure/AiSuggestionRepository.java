@@ -16,4 +16,12 @@ public interface AiSuggestionRepository extends JpaRepository<AiSuggestion, Long
     boolean existsByTicket_IdAndTypeAndStatusIn(Long ticketId, AiSuggestionType type, Collection<AiSuggestionStatus> statuses);
 
     List<AiSuggestion> findByTicket_IdOrderByCreatedAtAsc(Long ticketId);
+
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "suggestedCategory")
+    List<AiSuggestion> findByTicket_IdOrderByCreatedAtDescIdDesc(Long ticketId);
+
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"ticket", "suggestedCategory", "suggestedCategory.defaultGroup"})
+    java.util.Optional<AiSuggestion> findWithTicketById(Long id);
+
+    java.util.Optional<AiSuggestion> findByIdAndTypeAndRequestedBy(Long id, AiSuggestionType type, Long requestedBy);
 }

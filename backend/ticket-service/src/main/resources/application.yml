@@ -93,6 +93,14 @@ ticketflow:
     retry-max-attempts: 3
     send-timeout: 5s
     health-timeout: 3s
+  assistant:
+    base-url: ${AI_SERVICE_URL:http://localhost:8082}
+    api-key: ${INTERNAL_API_KEY:}
+    connect-timeout: 2s
+    read-timeout: 35s
+    max-retries: 2
+    retry-backoff: 1s
+    health-timeout: 2s
   outbox:
     enabled: true
     poll-interval: 2s

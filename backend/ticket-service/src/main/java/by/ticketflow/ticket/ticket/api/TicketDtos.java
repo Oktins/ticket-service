@@ -25,8 +25,14 @@ public final class TicketDtos {
     public record CreateTicketRequest(
             @NotBlank @Size(min = 5, max = 200) String subject,
             @NotBlank @Size(min = 10, max = 5000) String description,
-            Long categoryId
+            Long categoryId,
+            @Schema(description = "Ответ ассистента, после которого клиент создаёт обращение; канал станет AI_ASSISTANT")
+            Long assistantSuggestionId
     ) {
+
+        public CreateTicketRequest(String subject, String description, Long categoryId) {
+            this(subject, description, categoryId, null);
+        }
     }
 
     public record TransitionRequest(
