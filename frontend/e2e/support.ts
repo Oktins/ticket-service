@@ -4,7 +4,10 @@ import path from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
 
 export const password = 'Demo1234!'
-export const shots = path.resolve(process.cwd(), '../docs/screenshots')
+export const shots = path.resolve(
+  process.cwd(),
+  process.env.E2E_SCREENSHOTS_DIR ?? '../docs/screenshots',
+)
 
 /** Демо-агенты (DemoDataSeeder): ФИО → e-mail. По ФИО исполнителя тест узнаёт, под кем продолжать. */
 export const agents: Record<string, string> = {
@@ -54,17 +57,14 @@ export async function createTicket(page: Page, subject: string) {
 
 /**
  * Ждёт до 20 с, пока автоматическая маршрутизация назначит исполнителя, и возвращает его ФИО.
- * Карточка сама не обновляется, поэтому страница перезагружается до появления исполнителя.
+ * Карточка обновляет данные сама, пока обращение ждёт назначения.
  */
 export async function waitRouted(page: Page): Promise<string> {
   const assignee = page
     .getByRole('row', { name: /Исполнитель/ })
     .getByRole('cell')
     .last()
-  await expect(async () => {
-    await page.reload()
-    await expect(assignee).toHaveText(new RegExp(Object.keys(agents).join('|')), { timeout: 2_000 })
-  }).toPass({ timeout: 20_000 })
+  await expect(assignee).toHaveText(new RegExp(Object.keys(agents).join('|')))
   return (await assignee.innerText()).trim()
 }
 

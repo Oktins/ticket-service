@@ -18,10 +18,12 @@ import {
 test.beforeAll(ensureShots)
 
 test('жизненный цикл обращения через nginx', async ({ page, context }) => {
-  const stamp = Date.now()
-  const first = `E2E ${stamp}`
+  const stamp = Date.now().toString(36)
+  const first = `E2E ${stamp} Не могу войти, забыл пароль`
   const second = `E2E ${stamp} переназначение`
   let assignee = ''
+  let ticketNumber = ''
+  let replyDraft = ''
 
   await test.step('гость видит вход и регистрацию', async () => {
     await page.goto('/login')
@@ -40,7 +42,19 @@ test('жизненный цикл обращения через nginx', async ({
     await page.getByRole('menuitem', { name: 'Новое обращение' }).click()
     await expect(page.getByRole('textbox', { name: 'Тема' })).toBeVisible()
     await shot(page, '04-new-ticket.png')
-    await createTicket(page, first)
+    await page.getByRole('textbox', { name: 'Вопрос ассистенту' }).fill(first)
+    await page.getByRole('button', { name: 'Спросить' }).click()
+    await expect(page.getByRole('heading', { name: 'Ответ ассистента' })).toBeVisible()
+    await expect(page.getByText('Сброс пароля от учётной записи', { exact: true })).toBeVisible()
+    await shot(page, '20-assistant.png')
+    await page.getByRole('button', { name: 'Не помогло — создать обращение' }).click()
+    await expect(page.getByRole('textbox', { name: 'Тема' })).toHaveValue(first)
+    await expect(page.getByRole('textbox', { name: 'Описание' })).toHaveValue(first)
+    await page.getByRole('button', { name: 'Создать', exact: true }).click()
+    const heading = page.getByRole('heading', { name: new RegExp(first) })
+    await expect(heading).toBeVisible()
+    ticketNumber = (await heading.innerText()).split(' ')[0]
+    await expect(page.getByRole('cell', { name: 'ИИ-ассистент', exact: true })).toBeVisible()
     assignee = await waitRouted(page)
     expect(firstLine).toContain(assignee)
     await expect(page.getByRole('cell', { name: 'Доступ и учётные записи' })).toBeVisible()
@@ -57,6 +71,18 @@ test('жизненный цикл обращения через nginx', async ({
     await shot(page, '06-agent-queue.png')
     await openFound(page, first)
     await shot(page, '07-agent-ticket-card.png')
+    const aiPanel = page.locator('aside')
+    await expect(aiPanel.getByText('Резюме', { exact: true })).toBeVisible()
+    await expect(aiPanel.getByText('Применено автоматически')).toBeVisible()
+    await shot(page, '18-ai-panel.png')
+    await page.getByRole('button', { name: 'Сгенерировать ответ' }).click()
+    await expect(page.getByText('Черновик ИИ', { exact: true })).toBeVisible()
+    const message = page.getByRole('textbox', { name: 'Сообщение' })
+    await expect(message).not.toHaveValue('')
+    replyDraft = (await message.inputValue()).trim()
+    await shot(page, '19-reply-draft.png')
+    await page.getByRole('button', { name: 'Отправить' }).click()
+    await expect(page.getByRole('listitem').getByText(replyDraft, { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Начать работу' }).click()
     await expect(page.getByText('В работе').first()).toBeVisible()
     await page.getByRole('button', { name: 'Запросить информацию' }).click()
@@ -72,8 +98,27 @@ test('жизненный цикл обращения через nginx', async ({
 
   await test.step('ответ клиента возвращает обращение в работу, агент закрывает его', async () => {
     await login(page, 'client1@ticketflow.by')
-    await openFound(page, first)
+    const bell = page.getByRole('button', { name: /Уведомления, непрочитанных/ })
+    await expect(bell).toBeVisible()
+    const notification = page
+      .getByRole('button', { name: new RegExp(`${ticketNumber}: новый комментарий`) })
+      .first()
+    // Outbox публикуется асинхронно: при повторном открытии колокольчик запрашивает свежий список.
+    await expect(async () => {
+      await bell.click()
+      try {
+        await expect(notification).toBeVisible({ timeout: 2_000 })
+      } catch (error) {
+        await bell.click()
+        throw error
+      }
+    }).toPass({ timeout: 20_000 })
+    await settled(page.getByRole('tooltip'))
+    await shot(page, '21-notifications.png')
+    await notification.click()
+    await expect(page.getByRole('heading', { name: new RegExp(first) })).toBeVisible()
     await page.getByRole('tab', { name: 'Переписка' }).click()
+    await expect(page.getByRole('listitem').getByText(replyDraft, { exact: true })).toBeVisible()
     await page
       .getByRole('textbox', { name: 'Сообщение' })
       .fill('Папка projects/alpha, нужен доступ на чтение.')
