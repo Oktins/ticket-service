@@ -3,6 +3,8 @@ package by.ticketflow.ticket.ticket.application;
 import by.ticketflow.contracts.AiAnalysisRequested;
 import by.ticketflow.contracts.EventEnvelope;
 import by.ticketflow.contracts.EventTypes;
+import by.ticketflow.contracts.SlaBreached;
+import by.ticketflow.contracts.SlaWarning;
 import by.ticketflow.contracts.TicketAssigned;
 import by.ticketflow.contracts.TicketCommentAdded;
 import by.ticketflow.contracts.TicketCreated;
@@ -16,8 +18,11 @@ import by.ticketflow.ticket.common.domain.UserRole;
 import by.ticketflow.ticket.outbox.application.OutboxEventRecorder;
 import by.ticketflow.ticket.ticket.domain.Ticket;
 import by.ticketflow.ticket.ticket.domain.TicketComment;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Clock;
 import java.util.Arrays;
@@ -33,11 +38,13 @@ public class TicketEventPublisher {
 
     private final OutboxEventRecorder recorder;
     private final Clock clock;
+    private final MeterRegistry metrics;
 
     public void created(Ticket ticket, Long actorId) {
         ticketEvent(ticket, EventTypes.TICKET_CREATED, new TicketCreated(
                 ticket.getId(), ticket.getNumber(), clientId(ticket), groupId(ticket), assigneeId(ticket),
                 priority(ticket), actorId));
+        afterCommit(() -> metrics.counter("tickets.created").increment());
     }
 
     public void aiAnalysisRequested(Ticket ticket, List<AiAnalysisRequested.CategoryRef> categories) {
@@ -66,6 +73,7 @@ public class TicketEventPublisher {
         ticketEvent(ticket, EventTypes.TICKET_STATUS_CHANGED, new TicketStatusChanged(
                 ticket.getId(), ticket.getNumber(), clientId(ticket), groupId(ticket), assigneeId(ticket),
                 priority(ticket), actorId, oldStatus.name(), ticket.getStatus().name(), action));
+        afterCommit(() -> metrics.counter("ticket.transitions", "action", action).increment());
     }
 
     public void commentAdded(Ticket ticket, TicketComment comment, UserRole authorRole, Long actorId) {
@@ -81,8 +89,29 @@ public class TicketEventPublisher {
                 priority(ticket), actorId, fromGroupId, toGroupId));
     }
 
+    public void slaBreached(Ticket ticket, String kind, java.time.Instant dueAt) {
+        ticketEvent(ticket, EventTypes.SLA_BREACHED, new SlaBreached(
+                ticket.getId(), ticket.getNumber(), clientId(ticket), groupId(ticket), assigneeId(ticket),
+                priority(ticket), null, kind, dueAt));
+    }
+
+    public void slaWarning(Ticket ticket) {
+        ticketEvent(ticket, EventTypes.SLA_WARNING, new SlaWarning(
+                ticket.getId(), ticket.getNumber(), clientId(ticket), groupId(ticket), assigneeId(ticket),
+                priority(ticket), null, "RESOLUTION", ticket.getResolutionDueAt()));
+    }
+
     private void ticketEvent(Ticket ticket, String type, Object payload) {
         recorder.record(Topics.TICKET_EVENTS, ticket.getId(), EventEnvelope.of(type, clock.instant(), payload));
+    }
+
+    private static void afterCommit(Runnable action) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                action.run();
+            }
+        });
     }
 
     private static Long clientId(Ticket ticket) {

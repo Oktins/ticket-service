@@ -102,7 +102,9 @@ public final class TicketStateMachine {
 
     private TicketStatus close(TransitionCommand command) {
         requireStatus(command, TicketStatus.RESOLVED);
-        requireAuthor(command);
+        if (!command.automatic() || command.actorId() != null) {
+            requireAuthor(command);
+        }
         return TicketStatus.CLOSED;
     }
 

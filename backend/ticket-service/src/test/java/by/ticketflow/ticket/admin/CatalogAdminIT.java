@@ -73,4 +73,28 @@ class CatalogAdminIT extends IntegrationTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.userId==" + agent.getId() + ")].role", Matchers.hasItem("AGENT")));
     }
+
+    @Test
+    void groupAdminCanManageTelegramChatAndDeleteUnusedGroup() throws Exception {
+        String token = "Bearer " + login(createUser(UserRole.ADMIN).getEmail());
+        String base = "/api/v1/admin/support-groups";
+        String response = mockMvc.perform(post(base).header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Группа Telegram","description":"Демо интеграции",
+                                 "telegramChatId":" -10012345 ","active":true}
+                                """))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.telegramChatId").value("-10012345"))
+                .andReturn().getResponse().getContentAsString();
+        String path = base + "/" + com.jayway.jsonpath.JsonPath.read(response, "$.id");
+        mockMvc.perform(get(path).header("Authorization", token)).andExpect(status().isOk());
+        mockMvc.perform(put(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Обновлённая группа Telegram","telegramChatId":"-10054321","active":true}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.telegramChatId").value("-10054321"));
+        mockMvc.perform(get(base).header("Authorization", token)).andExpect(status().isOk());
+        mockMvc.perform(delete(path).header("Authorization", token)).andExpect(status().isNoContent());
+        mockMvc.perform(get(path).header("Authorization", token)).andExpect(status().isNotFound());
+    }
 }

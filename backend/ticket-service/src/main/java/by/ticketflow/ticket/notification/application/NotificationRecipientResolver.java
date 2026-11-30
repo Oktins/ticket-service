@@ -126,7 +126,9 @@ public class NotificationRecipientResolver {
 
     private List<NotificationDraft> slaBreached(SlaBreached event) {
         Set<Long> recipients = new LinkedHashSet<>(assigneeOrSupervisors(event));
-        recipients.addAll(supervisors.supervisorsOf(event.groupId()));
+        if ("RESOLUTION".equals(event.kind())) {
+            recipients.addAll(supervisors.supervisorsOf(event.groupId()));
+        }
         return toAll(recipients,
                 NotificationType.SLA_BREACHED,
                 event.number() + ": срок нарушен",

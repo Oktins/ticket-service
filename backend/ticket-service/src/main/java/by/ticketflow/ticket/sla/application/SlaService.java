@@ -1,6 +1,7 @@
 package by.ticketflow.ticket.sla.application;
 
 import by.ticketflow.ticket.common.config.CacheConfig;
+import by.ticketflow.ticket.common.domain.SlaStatus;
 import by.ticketflow.ticket.common.exception.BusinessRuleViolationException;
 import by.ticketflow.ticket.common.exception.NotFoundException;
 import by.ticketflow.ticket.sla.domain.SlaCalculator;
@@ -12,6 +13,7 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 
@@ -22,6 +24,7 @@ public class SlaService {
     private final SlaPolicyRepository repository;
     private final SlaPolicyProvider policies;
     private final SlaCalculator calculator;
+    private final Clock clock;
 
     @Transactional(readOnly = true)
     public List<SlaPolicy> list() {
@@ -48,12 +51,12 @@ public class SlaService {
 
     @Transactional
     public void applyInitial(Ticket ticket, Instant baseline) {
-        assignDeadlines(ticket, baseline);
+        assignDeadlines(ticket, baseline, clock.instant());
     }
 
     @Transactional
     public void recalculate(Ticket ticket, Instant baseline) {
-        assignDeadlines(ticket, baseline);
+        assignDeadlines(ticket, baseline, clock.instant());
     }
 
     /**
@@ -69,10 +72,10 @@ public class SlaService {
         long total = (long) ticket.getSlaPausedMinutes() + paused;
         ticket.setSlaPausedMinutes(total > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) total);
         ticket.setSlaPausedAt(null);
-        assignDeadlines(ticket, ticket.getCreatedAt());
+        assignDeadlines(ticket, ticket.getCreatedAt(), now);
     }
 
-    private void assignDeadlines(Ticket ticket, Instant baseline) {
+    private void assignDeadlines(Ticket ticket, Instant baseline, Instant now) {
         SlaPolicyView policy = policies.active(ticket.getPriority());
         ticket.setSlaPolicy(repository.getReferenceById(policy.id()));
         long paused = ticket.getSlaPausedMinutes();
@@ -80,5 +83,8 @@ public class SlaService {
         ticket.setFirstResponseDueAt(calculator.addBusinessMinutes(baseline, policy.firstResponseMinutes() + paused));
         ticket.setResolutionWarningAt(calculator.addBusinessMinutes(baseline, warningMinutes + paused));
         ticket.setResolutionDueAt(calculator.addBusinessMinutes(baseline, policy.resolutionMinutes() + paused));
+        if (ticket.getSlaStatus() == SlaStatus.AT_RISK && ticket.getResolutionWarningAt().isAfter(now)) {
+            ticket.setSlaStatus(SlaStatus.ON_TRACK);
+        }
     }
 }

@@ -103,7 +103,7 @@ export function AssistantBlock({
               <ul className="content-list">
                 {answer.articles?.map((article) => (
                   <li key={article.id}>
-                    <Typography.Text strong>{article.title}</Typography.Text>
+                    <Link to={`/kb/${article.id}`}>{article.title}</Link>
                     <div>{article.excerpt}</div>
                   </li>
                 ))}

@@ -168,6 +168,7 @@ test('жизненный цикл обращения через nginx', async ({
     await logout(page)
 
     await login(page, 'supervisor@ticketflow.by')
+    await page.getByRole('menuitem', { name: 'Все обращения' }).click()
     await search(page, second)
     await expect(page.getByText(second, { exact: true })).toBeVisible()
     await shot(page, '10-supervisor-all.png')

@@ -24,6 +24,27 @@ const CalendarPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('../features/admin/SettingsPage').then((module) => ({ default: module.SettingsPage })),
 )
+const KnowledgeListPage = lazy(() =>
+  import('../features/knowledge/KnowledgeListPage').then((module) => ({
+    default: module.KnowledgeListPage,
+  })),
+)
+const KnowledgeArticlePage = lazy(() =>
+  import('../features/knowledge/KnowledgeArticlePage').then((module) => ({
+    default: module.KnowledgeArticlePage,
+  })),
+)
+const KnowledgeEditorPage = lazy(() =>
+  import('../features/knowledge/KnowledgeEditorPage').then((module) => ({
+    default: module.KnowledgeEditorPage,
+  })),
+)
+const DashboardPage = lazy(() =>
+  import('../features/reports/DashboardPage').then((module) => ({ default: module.DashboardPage })),
+)
+const ReportsPage = lazy(() =>
+  import('../features/reports/ReportsPage').then((module) => ({ default: module.ReportsPage })),
+)
 import { NewTicketPage } from '../features/tickets/NewTicketPage'
 import { QueuePage } from '../features/tickets/QueuePage'
 import { TicketPage } from '../features/tickets/TicketPage'
@@ -68,6 +89,64 @@ export const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: <HomeRedirect /> },
+      {
+        path: 'dashboard',
+        element: (
+          <RoleGuard roles={['SUPERVISOR', 'ADMIN']}>
+            <LazyPage>
+              <DashboardPage />
+            </LazyPage>
+          </RoleGuard>
+        ),
+      },
+      {
+        path: 'reports',
+        element: (
+          <RoleGuard roles={['SUPERVISOR', 'ADMIN']}>
+            <LazyPage>
+              <ReportsPage />
+            </LazyPage>
+          </RoleGuard>
+        ),
+      },
+
+      {
+        path: 'kb',
+        element: (
+          <LazyPage>
+            <KnowledgeListPage />
+          </LazyPage>
+        ),
+      },
+      {
+        path: 'kb/:id',
+        element: (
+          <LazyPage>
+            <KnowledgeArticlePage />
+          </LazyPage>
+        ),
+      },
+      {
+        path: 'kb/new',
+        element: (
+          <RoleGuard roles={['AGENT', 'SUPERVISOR']}>
+            <LazyPage>
+              <KnowledgeEditorPage />
+            </LazyPage>
+          </RoleGuard>
+        ),
+      },
+      {
+        path: 'kb/:id/edit',
+        element: (
+          <RoleGuard roles={['AGENT', 'SUPERVISOR']}>
+            <LazyPage>
+              <KnowledgeEditorPage />
+            </LazyPage>
+          </RoleGuard>
+        ),
+      },
+
       {
         path: 'tickets',
         element: (

@@ -2,6 +2,7 @@ package by.ticketflow.ticket.sla.application;
 
 import by.ticketflow.ticket.common.domain.DayType;
 import by.ticketflow.ticket.common.domain.Priority;
+import by.ticketflow.ticket.common.domain.SlaStatus;
 import by.ticketflow.ticket.sla.domain.SlaCalculator;
 import by.ticketflow.ticket.sla.domain.SlaPolicy;
 import by.ticketflow.ticket.sla.infrastructure.SlaPolicyRepository;
@@ -42,7 +43,20 @@ class SlaServiceTest {
         when(repository.getReferenceById(1L)).thenReturn(policy);
         when(policies.active(Priority.CRITICAL)).thenReturn(new SlaPolicyView(1L, Priority.CRITICAL, "Критический", 30, 240, true));
         when(policies.active(Priority.HIGH)).thenReturn(new SlaPolicyView(2L, Priority.HIGH, "Высокий", 60, 540, true));
-        service = new SlaService(repository, policies, new SlaCalculator(date -> DayType.WORKING));
+        service = new SlaService(repository, policies, new SlaCalculator(date -> DayType.WORKING), java.time.Clock.fixed(CREATED, MINSK));
+    }
+
+
+    @Test
+    void recalculate_returnsToOnTrackOnlyWhenWarningIsNowInTheFuture() {
+        Ticket ticket = newTicket(Priority.HIGH);
+        ticket.setSlaStatus(SlaStatus.AT_RISK);
+        service.recalculate(ticket, CREATED);
+        assertThat(ticket.getSlaStatus()).isEqualTo(SlaStatus.ON_TRACK);
+
+        ticket.setSlaStatus(SlaStatus.BREACHED);
+        service.recalculate(ticket, CREATED);
+        assertThat(ticket.getSlaStatus()).isEqualTo(SlaStatus.BREACHED);
     }
 
     @Test

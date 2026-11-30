@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/api/v1/kb/articles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Открыть статью базы знаний */
+        get: operations["get"];
+        /** Редактировать статью */
+        put: operations["update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/support-groups/{id}": {
         parameters: {
             query?: never;
@@ -300,6 +318,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/kb/articles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Статьи базы знаний с поиском и фильтрами */
+        get: operations["list_1"];
+        put?: never;
+        /** Создать черновик статьи */
+        post: operations["create_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Опубликовать черновик */
+        post: operations["publish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kb/articles/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Архивировать статью */
+        post: operations["archive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/register": {
         parameters: {
             query?: never;
@@ -427,10 +497,10 @@ export interface paths {
             cookie?: never;
         };
         /** Список пользователей */
-        get: operations["list_1"];
+        get: operations["list_2"];
         put?: never;
         /** Создать сотрудника */
-        post: operations["create_1"];
+        post: operations["create_2"];
         delete?: never;
         options?: never;
         head?: never;
@@ -555,7 +625,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** Изменить ФИО и роль сотрудника */
-        patch: operations["update"];
+        patch: operations["update_1"];
         trace?: never;
     };
     "/api/v1/tickets/{id}": {
@@ -566,7 +636,7 @@ export interface paths {
             cookie?: never;
         };
         /** Карточка обращения */
-        get: operations["get"];
+        get: operations["get_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -643,6 +713,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Сформировать отчёт R1–R4 */
+        get: operations["report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{code}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Выгрузить отчёт в CSV */
+        get: operations["export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications": {
         parameters: {
             query?: never;
@@ -651,7 +755,7 @@ export interface paths {
             cookie?: never;
         };
         /** Свои уведомления, новые сверху */
-        get: operations["list_2"];
+        get: operations["list_3"];
         put?: never;
         post?: never;
         delete?: never;
@@ -669,6 +773,23 @@ export interface paths {
         };
         /** Число непрочитанных уведомлений */
         get: operations["unreadCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/sla": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Дашборд SLA и загрузка агентов */
+        get: operations["dashboard"];
         put?: never;
         post?: never;
         delete?: never;
@@ -783,6 +904,30 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ArticleInput: {
+            title: string;
+            content: string;
+            /** Format: int64 */
+            categoryId?: number;
+        };
+        ArticleDetails: {
+            /** Format: int64 */
+            id?: number;
+            title?: string;
+            content?: string;
+            /** Format: int64 */
+            categoryId?: number;
+            categoryName?: string;
+            /** Format: int64 */
+            authorId?: number;
+            authorName?: string;
+            /** @enum {string} */
+            status?: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+            /** Format: date-time */
+            publishedAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
         GroupRequest: {
             name: string;
             description?: string;
@@ -1204,6 +1349,32 @@ export interface components {
             /** Format: date-time */
             joinedAt?: string;
         };
+        Column: {
+            key?: string;
+            title?: string;
+            /** @enum {string} */
+            type?: "STRING" | "INT" | "DECIMAL" | "PERCENT" | "HOURS";
+        };
+        ReportResponse: {
+            code?: string;
+            title?: string;
+            /** Format: date */
+            from?: string;
+            /** Format: date */
+            to?: string;
+            /** Format: int64 */
+            groupId?: number;
+            columns?: components["schemas"]["Column"][];
+            rows?: {
+                [key: string]: unknown;
+            }[];
+            totals?: {
+                [key: string]: unknown;
+            };
+            series?: {
+                [key: string]: unknown;
+            }[];
+        };
         PageResponseNotificationResponse: {
             content?: components["schemas"]["NotificationResponse"][];
             /** Format: int32 */
@@ -1218,6 +1389,92 @@ export interface components {
         UnreadCountResponse: {
             /** Format: int64 */
             count?: number;
+        };
+        ArticleSummary: {
+            /** Format: int64 */
+            id?: number;
+            title?: string;
+            excerpt?: string;
+            /** Format: int64 */
+            categoryId?: number;
+            categoryName?: string;
+            /** Format: int64 */
+            authorId?: number;
+            authorName?: string;
+            /** @enum {string} */
+            status?: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+            /** Format: date-time */
+            publishedAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        PageResponseArticleSummary: {
+            content?: components["schemas"]["ArticleSummary"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        AgentLoad: {
+            /** Format: int64 */
+            agentId?: number;
+            fullName?: string;
+            /** Format: int64 */
+            active?: number;
+            /** Format: int32 */
+            limit?: number;
+            groups?: string[];
+        };
+        Counters: {
+            /** Format: int64 */
+            active?: number;
+            /** Format: int64 */
+            onTrack?: number;
+            /** Format: int64 */
+            atRisk?: number;
+            /** Format: int64 */
+            breached?: number;
+            /** Format: int64 */
+            waitingCustomer?: number;
+            /** Format: int64 */
+            unassigned?: number;
+        };
+        DashboardResponse: {
+            /** Format: date-time */
+            generatedAt?: string;
+            counters?: components["schemas"]["Counters"];
+            atRisk?: components["schemas"]["DueTicket"][];
+            breached?: components["schemas"]["DueTicket"][];
+            agentLoad?: components["schemas"]["AgentLoad"][];
+            byPriority?: components["schemas"]["PriorityLoad"][];
+        };
+        DueTicket: {
+            /** Format: int64 */
+            id?: number;
+            number?: string;
+            subject?: string;
+            /** @enum {string} */
+            priority?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            /** @enum {string} */
+            status?: "NEW" | "ASSIGNED" | "IN_PROGRESS" | "WAITING_CUSTOMER" | "RESOLVED" | "CLOSED" | "CANCELLED";
+            groupName?: string;
+            assigneeName?: string;
+            /** Format: date-time */
+            resolutionDueAt?: string;
+            /** Format: int32 */
+            overdueMinutes?: number;
+        };
+        PriorityLoad: {
+            /** @enum {string} */
+            priority?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            /** Format: int64 */
+            active?: number;
+            /** Format: int64 */
+            breached?: number;
         };
         PageResponseUserAdminResponse: {
             content?: components["schemas"]["UserAdminResponse"][];
@@ -1246,6 +1503,54 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ArticleDetails"];
+                };
+            };
+        };
+    };
+    update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArticleInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ArticleDetails"];
+                };
+            };
+        };
+    };
     group: {
         parameters: {
             query?: never;
@@ -1826,6 +2131,101 @@ export interface operations {
             };
         };
     };
+    list_1: {
+        parameters: {
+            query?: {
+                q?: string;
+                categoryId?: number;
+                status?: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+                page?: number;
+                size?: number;
+                sort?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PageResponseArticleSummary"];
+                };
+            };
+        };
+    };
+    create_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArticleInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ArticleDetails"];
+                };
+            };
+        };
+    };
+    publish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ArticleDetails"];
+                };
+            };
+        };
+    };
+    archive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ArticleDetails"];
+                };
+            };
+        };
+    };
     register: {
         parameters: {
             query?: never;
@@ -1988,7 +2388,7 @@ export interface operations {
             };
         };
     };
-    list_1: {
+    list_2: {
         parameters: {
             query?: {
                 q?: string;
@@ -2015,7 +2415,7 @@ export interface operations {
             };
         };
     };
-    create_1: {
+    create_2: {
         parameters: {
             query?: never;
             header?: never;
@@ -2221,7 +2621,7 @@ export interface operations {
             };
         };
     };
-    update: {
+    update_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -2247,7 +2647,7 @@ export interface operations {
             };
         };
     };
-    get: {
+    get_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -2355,7 +2755,60 @@ export interface operations {
             };
         };
     };
-    list_2: {
+    report: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                groupId?: number;
+            };
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReportResponse"];
+                };
+            };
+        };
+    };
+    export: {
+        parameters: {
+            query?: {
+                format?: string;
+                from?: string;
+                to?: string;
+                groupId?: number;
+            };
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+        };
+    };
+    list_3: {
         parameters: {
             query?: {
                 page?: number;
@@ -2395,6 +2848,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["UnreadCountResponse"];
+                };
+            };
+        };
+    };
+    dashboard: {
+        parameters: {
+            query?: {
+                groupId?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["DashboardResponse"];
                 };
             };
         };

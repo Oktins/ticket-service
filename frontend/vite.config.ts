@@ -13,6 +13,10 @@ export default defineConfig({
           groups: [
             { name: 'react', test: /node_modules\/(react|react-dom|react-router|scheduler)\// },
             { name: 'rc', test: /node_modules\/(@rc-component|rc-[^/]+)\// },
+            {
+              name: 'charts',
+              test: /node_modules\/(recharts|@reduxjs|redux|redux-thunk|reselect|immer)\//,
+            },
             { name: 'ant-design', test: /node_modules\/@ant-design\// },
             { name: 'vendor', test: /node_modules\/(?!antd\/)/ },
           ],

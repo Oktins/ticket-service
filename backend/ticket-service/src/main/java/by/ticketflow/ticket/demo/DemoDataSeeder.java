@@ -44,6 +44,7 @@ import java.util.List;
 @Slf4j
 @Component
 @Profile("demo")
+@org.springframework.core.annotation.Order(0)
 @RequiredArgsConstructor
 public class DemoDataSeeder implements ApplicationRunner {
 

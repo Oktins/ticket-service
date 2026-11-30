@@ -1,5 +1,7 @@
 package by.ticketflow.ticket.ticket.application;
 
+import by.ticketflow.ticket.calendar.application.BusinessCalendarService;
+
 import by.ticketflow.contracts.AiAnalysisRequested;
 import by.ticketflow.ticket.admin.application.CatalogAdminService;
 import by.ticketflow.ticket.admin.application.SettingsService;
@@ -77,6 +79,7 @@ public class TicketService {
             HistoryEventType.CREATED, HistoryEventType.STATUS_CHANGED, HistoryEventType.REOPENED);
 
     private final TicketRepository ticketRepository;
+    private final BusinessCalendarService calendar;
     private final TicketCommentRepository commentRepository;
     private final TicketHistoryRepository historyRepository;
     private final TicketFeedbackRepository feedbackRepository;
@@ -181,6 +184,28 @@ public class TicketService {
         }
         applyTransition(ticket, actor, request.action(), previous, reason);
         return details(ticket, actor);
+    }
+
+    /** Закрывает решённое обращение по истечении срока подтверждения клиентом. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public boolean closeAutomatically(Long id, Instant now, int businessDays) {
+        Ticket ticket = ticketRepository.findById(id).orElse(null);
+        if (ticket == null || ticket.getStatus() != TicketStatus.RESOLVED || ticket.getResolvedAt() == null
+                || now.isBefore(calendar.addBusinessDays(ticket.getResolvedAt(), businessDays))) {
+            return false;
+        }
+        TicketStatus next = stateMachine.transit(new TransitionCommand(TicketAction.CLOSE, ticket.getStatus(),
+                ticket.getClient().getId(), null, null, null, null,
+                false, false, false, false, null, false, false, true));
+        ticket.setStatus(next);
+        ticket.setClosedAt(now);
+        String text = "Обращение закрыто автоматически: решение не оспорено в течение "
+                + businessDays + " рабочих дней";
+        saveComment(ticket, null, text, CommentVisibility.PUBLIC, CommentSource.SYSTEM);
+        history(ticket, HistoryEventType.STATUS_CHANGED, TicketStatus.RESOLVED.name(), next.name(), null, text);
+        events.statusChanged(ticket, TicketStatus.RESOLVED, TicketAction.CLOSE, null);
+        log.info("Ticket {} closed automatically", ticket.getNumber());
+        return true;
     }
 
     @Transactional

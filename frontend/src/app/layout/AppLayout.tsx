@@ -1,5 +1,7 @@
 import {
+  BarChartOutlined,
   CalendarOutlined,
+  DashboardOutlined,
   FolderOutlined,
   LogoutOutlined,
   PlusOutlined,
@@ -24,6 +26,19 @@ const { Sider, Header, Content } = Layout
 type Item = { key: string; label: string; icon: ReactNode; roles: Role[] }
 
 const items: Item[] = [
+  {
+    key: '/dashboard',
+    label: 'Дашборд SLA',
+    icon: <DashboardOutlined />,
+    roles: ['SUPERVISOR', 'ADMIN'],
+  },
+  { key: '/reports', label: 'Отчёты', icon: <BarChartOutlined />, roles: ['SUPERVISOR', 'ADMIN'] },
+  {
+    key: '/kb',
+    label: 'База знаний',
+    icon: <FolderOutlined />,
+    roles: ['CLIENT', 'AGENT', 'SUPERVISOR', 'ADMIN'],
+  },
   { key: '/tickets', label: 'Мои обращения', icon: <UnorderedListOutlined />, roles: ['CLIENT'] },
   { key: '/tickets/new', label: 'Новое обращение', icon: <PlusOutlined />, roles: ['CLIENT'] },
   { key: '/queue', label: 'Очередь', icon: <UnorderedListOutlined />, roles: ['AGENT'] },

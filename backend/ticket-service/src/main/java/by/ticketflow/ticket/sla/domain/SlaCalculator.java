@@ -105,6 +105,41 @@ public final class SlaCalculator {
         return total;
     }
 
+    /**
+     * Считает N следующих рабочих дней, сохраняя местное время. Старт вне рабочего окна
+     * нормализуется к ближайшему открытию. В сокращённый целевой день срок ограничен закрытием.
+     */
+    public Instant addBusinessDays(Instant start, int count) {
+        if (count < 0 || count >= GUARD_DAYS) {
+            throw new IllegalArgumentException("Недопустимое число рабочих дней");
+        }
+        ZonedDateTime local = start.atZone(MINSK);
+        LocalDate date = local.toLocalDate();
+        LocalTime time = local.toLocalTime();
+        boolean baselineFound = false;
+        for (int step = 0; step < GUARD_DAYS; step++, date = date.plusDays(1)) {
+            DayType type = days.dayType(date);
+            if (type == DayType.NON_WORKING) {
+                continue;
+            }
+            if (!baselineFound) {
+                if (date.equals(local.toLocalDate()) && !time.isBefore(OPEN) && time.isBefore(close(type))) {
+                    baselineFound = true;
+                } else if (!date.equals(local.toLocalDate())) {
+                    baselineFound = true;
+                    time = OPEN;
+                }
+                if (baselineFound && count == 0) {
+                    return date.atTime(time).atZone(MINSK).toInstant();
+                }
+            } else if (--count == 0) {
+                LocalTime due = time.isAfter(close(type)) ? close(type) : time;
+                return date.atTime(due).atZone(MINSK).toInstant();
+            }
+        }
+        throw new IllegalStateException("Расчёт рабочих дней не сошёлся");
+    }
+
     private static LocalTime close(DayType dayType) {
         return dayType == DayType.SHORTENED ? CLOSE_SHORT : CLOSE_FULL;
     }

@@ -30,6 +30,15 @@ export async function restoreSession(): Promise<boolean> {
 }
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await apiResponse(path, options)
+  if (response.status === 204) {
+    return undefined as T
+  }
+  const text = await response.text()
+  return (text ? JSON.parse(text) : undefined) as T
+}
+
+export async function apiResponse(path: string, options: RequestOptions = {}): Promise<Response> {
   const response = await send(path, options)
   if (response.status === 401 && !path.startsWith('/auth/')) {
     discardBody(response)
@@ -39,7 +48,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
         endSession()
         throw new ApiError(401, 'UNAUTHORIZED', 'Сессия завершена')
       }
-      return api<T>(path, { ...options, retry: true })
+      return apiResponse(path, { ...options, retry: true })
     }
     endSession()
     throw new ApiError(401, 'UNAUTHORIZED', 'Сессия завершена')
@@ -47,11 +56,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   if (!response.ok) {
     throw await toApiError(response)
   }
-  if (response.status === 204) {
-    return undefined as T
-  }
-  const text = await response.text()
-  return (text ? JSON.parse(text) : undefined) as T
+  return response
 }
 
 async function send(path: string, options: RequestOptions): Promise<Response> {

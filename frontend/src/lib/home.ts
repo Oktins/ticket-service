@@ -7,7 +7,10 @@ export function homePath(role?: Role | null): string {
   if (role === 'ADMIN') {
     return '/admin/users'
   }
-  if (role === 'AGENT' || role === 'SUPERVISOR') {
+  if (role === 'SUPERVISOR') {
+    return '/dashboard'
+  }
+  if (role === 'AGENT') {
     return '/queue'
   }
   return '/login'

@@ -5,6 +5,10 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface KnowledgeArticleRepository extends JpaRepository<KnowledgeArticle, Long> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select article from KnowledgeArticle article where article.id = :id")
+    java.util.Optional<KnowledgeArticle> findForUpdate(long id);
+
     long countByAuthor_Id(Long authorId);
 
     /** Строка результата полнотекстового поиска. */

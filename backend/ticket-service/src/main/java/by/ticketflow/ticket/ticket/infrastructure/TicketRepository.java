@@ -32,6 +32,23 @@ public interface TicketRepository extends JpaRepository<Ticket, Long>, JpaSpecif
             """)
     java.util.List<Long> findUnroutedIds(java.time.Instant createdBefore, org.springframework.data.domain.Pageable pageable);
 
+    @org.springframework.data.jpa.repository.Query(value = """
+            select id from tickets where id > :afterId
+              and status in ('NEW', 'ASSIGNED', 'IN_PROGRESS') and sla_paused_at is null
+              and ((first_responded_at is null and not first_response_breached and first_response_due_at <= :now)
+                or (sla_status <> 'BREACHED' and resolution_due_at <= :now)
+                or (sla_status = 'ON_TRACK' and resolution_warning_at <= :now))
+            order by id limit 100
+            """, nativeQuery = true)
+    java.util.List<Long> findSlaCandidates(long afterId, java.time.Instant now);
+
+    @org.springframework.data.jpa.repository.Query(value = """
+            select id from tickets where id > :afterId and status = 'RESOLVED'
+              and resolved_at <= :before
+            order by id limit 100
+            """, nativeQuery = true)
+    java.util.List<Long> findAutoCloseCandidates(long afterId, java.time.Instant before);
+
     boolean existsByCategory_Id(Long categoryId);
 
     boolean existsBySupportGroup_Id(Long groupId);

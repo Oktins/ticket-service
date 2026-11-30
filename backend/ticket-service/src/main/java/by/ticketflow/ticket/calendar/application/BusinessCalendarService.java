@@ -82,6 +82,10 @@ public class BusinessCalendarService implements BusinessDayClassifier {
                 });
     }
 
+    public Instant addBusinessDays(Instant start, int count) {
+        return new by.ticketflow.ticket.sla.domain.SlaCalculator(this::dayType).addBusinessDays(start, count);
+    }
+
     public List<BusinessCalendarDay> year(int year) {
         validateYear(year);
         ensurePresent(year);

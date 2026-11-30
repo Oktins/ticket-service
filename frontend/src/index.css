@@ -53,3 +53,29 @@ body {
 .notification-item:focus-visible {
   outline-offset: -2px;
 }
+
+.knowledge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+}
+
+.knowledge-grid .ant-card-head-title {
+  white-space: normal;
+}
+
+.analytics-grid,
+.analytics-counters {
+  display: grid;
+  width: 100%;
+  gap: 16px;
+  align-items: start;
+}
+
+.analytics-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+}
+
+.analytics-counters {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+}
