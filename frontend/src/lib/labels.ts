@@ -1,8 +1,10 @@
 import type {
+  AiSuggestionStatus,
   DayType,
   HistoryEventType,
   Priority,
   Role,
+  Sentiment,
   SlaStatus,
   TicketChannel,
   TicketStatus,
@@ -74,6 +76,36 @@ export const historyLabel: Record<HistoryEventType, string> = {
   SLA_BREACHED: 'Нарушение SLA',
   AI_APPLIED: 'Применена подсказка ИИ',
   REOPENED: 'Возвращено в работу',
+}
+
+export const suggestionStatusLabel: Record<AiSuggestionStatus, string> = {
+  APPLIED: 'Применено автоматически',
+  PENDING: 'Ожидает решения',
+  ACCEPTED: 'Принято',
+  MODIFIED: 'Изменено',
+  REJECTED: 'Отклонено',
+  FAILED: 'Ошибка ИИ',
+}
+
+export const suggestionStatusColor: Record<AiSuggestionStatus, string> = {
+  APPLIED: 'blue',
+  PENDING: 'gold',
+  ACCEPTED: 'green',
+  MODIFIED: 'cyan',
+  REJECTED: 'default',
+  FAILED: 'red',
+}
+
+export const sentimentLabel: Record<Sentiment, string> = {
+  POSITIVE: 'Позитивная',
+  NEUTRAL: 'Нейтральная',
+  NEGATIVE: 'Негативная',
+}
+
+export const sentimentColor: Record<Sentiment, string> = {
+  POSITIVE: 'green',
+  NEUTRAL: 'default',
+  NEGATIVE: 'red',
 }
 
 export const statuses = Object.keys(statusLabel) as TicketStatus[]

@@ -1,10 +1,31 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { Button, Form, Input, Modal, Rate, Select, Space, Switch } from 'antd'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Alert,
+  Button,
+  Form,
+  Input,
+  Modal,
+  Rate,
+  Select,
+  Space,
+  Spin,
+  Switch,
+  Tag,
+  Typography,
+} from 'antd'
 import { useState } from 'react'
 
 import { api } from '../../api/client'
 import { useSession } from '../../api/session'
-import type { Category, Group, Member, Priority, TicketDetails } from '../../api/types'
+import {
+  ApiError,
+  type AiSuggestion,
+  type Category,
+  type Group,
+  type Member,
+  type Priority,
+  type TicketDetails,
+} from '../../api/types'
 import { queryClient } from '../../app/queryClient'
 import { availableActions, type Action } from '../../lib/availableActions'
 import { priorities, priorityLabel } from '../../lib/labels'
@@ -264,26 +285,97 @@ function ActionForm({
   )
 }
 
-export function CommentBox({ ticketId, staff }: { ticketId: number; staff: boolean }) {
+export function CommentBox({
+  ticketId,
+  staff,
+  canDraft = false,
+}: {
+  ticketId: number
+  staff: boolean
+  canDraft?: boolean
+}) {
+  const client = useQueryClient()
   const [body, setBody] = useState('')
   const [internal, setInternal] = useState(false)
+  const [draft, setDraft] = useState<AiSuggestion | null>(null)
+  const generate = useMutation({
+    meta: { silent: true },
+    mutationFn: () => api<AiSuggestion>(`/tickets/${ticketId}/ai/reply-draft`, { method: 'POST' }),
+    onSuccess: (suggestion) => {
+      setDraft(suggestion)
+      setBody(suggestion.generatedText ?? '')
+      setInternal(false)
+    },
+  })
+  const discard = useMutation({
+    meta: { silent: true },
+    mutationFn: () =>
+      api(`/ai-suggestions/${draft?.id}/decision`, {
+        method: 'POST',
+        body: { decision: 'REJECT' },
+      }),
+    onSettled: () => {
+      setDraft(null)
+      setBody('')
+    },
+  })
   const send = useMutation({
     mutationFn: () =>
       api(`/tickets/${ticketId}/comments`, {
         method: 'POST',
-        body: { body: body.trim(), visibility: internal ? 'INTERNAL' : 'PUBLIC' },
+        body: {
+          body: body.trim(),
+          visibility: internal ? 'INTERNAL' : 'PUBLIC',
+          ...(draft?.id != null ? { aiSuggestionId: draft.id } : {}),
+        },
       }),
     onSuccess: async () => {
       setBody('')
+      setDraft(null)
       notifySuccess('Комментарий добавлен')
-      await queryClient.invalidateQueries({ queryKey: ['ticket', String(ticketId)] })
-      await queryClient.invalidateQueries({ queryKey: ['tickets'] })
+      await client.invalidateQueries({ queryKey: ['ticket', String(ticketId)] })
+      await client.invalidateQueries({ queryKey: ['tickets'] })
     },
   })
+  const unavailable = generate.error instanceof ApiError && generate.error.status === 503
   return (
     <Form layout="vertical" style={{ width: '100%' }} onFinish={() => send.mutate()}>
+      {generate.isPending ? (
+        <Space style={{ marginBottom: 8 }}>
+          <Spin size="small" />
+          <span>ИИ готовит черновик…</span>
+        </Space>
+      ) : null}
+      {generate.isError ? (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 8 }}
+          title={
+            unavailable
+              ? 'ИИ-ассистент недоступен, ответьте вручную'
+              : generate.error instanceof ApiError
+                ? generate.error.detail
+                : 'Не удалось получить черновик'
+          }
+        />
+      ) : null}
+      {draft ? (
+        <div style={{ marginBottom: 8 }}>
+          <Tag color="purple">Черновик ИИ</Tag>
+          <Typography.Text type="secondary">
+            Проверьте текст: клиент увидит его только после отправки.
+          </Typography.Text>
+          {(draft.articles ?? []).length > 0 ? (
+            <div style={{ marginTop: 4 }}>
+              <Typography.Text type="secondary">Использованы статьи: </Typography.Text>
+              {(draft.articles ?? []).map((article) => article.title).join('; ')}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <Input.TextArea
-        rows={3}
+        rows={draft ? 8 : 3}
         value={body}
         aria-label="Сообщение"
         onChange={(event) => setBody(event.target.value)}
@@ -291,13 +383,24 @@ export function CommentBox({ ticketId, staff }: { ticketId: number; staff: boole
       />
       {staff ? (
         <div style={{ margin: '8px 0' }}>
-          <Switch checked={internal} onChange={setInternal} />{' '}
+          <Switch checked={internal} disabled={draft !== null} onChange={setInternal} />{' '}
           {internal ? 'Внутренний' : 'Публичный'}
         </div>
       ) : null}
-      <Button htmlType="submit" disabled={body.trim().length === 0} loading={send.isPending}>
-        Отправить
-      </Button>
+      <Space wrap>
+        <Button htmlType="submit" disabled={body.trim().length === 0} loading={send.isPending}>
+          Отправить
+        </Button>
+        {draft ? (
+          <Button danger loading={discard.isPending} onClick={() => discard.mutate()}>
+            Отбросить
+          </Button>
+        ) : canDraft ? (
+          <Button loading={generate.isPending} onClick={() => generate.mutate()}>
+            Сгенерировать ответ
+          </Button>
+        ) : null}
+      </Space>
     </Form>
   )
 }

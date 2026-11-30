@@ -27,6 +27,13 @@ export type Comment = Schemas['CommentResponse']
 export type HistoryEvent = Schemas['HistoryResponse']
 export type Feedback = Schemas['FeedbackResponse']
 export type Keyword = Schemas['KeywordResponse']
+export type AiSuggestion = Schemas['AiSuggestionResponse']
+export type AiSuggestionStatus = NonNullable<AiSuggestion['status']>
+export type Sentiment = NonNullable<AiSuggestion['sentiment']>
+export type Article = Schemas['ArticleResponse']
+export type AskResponse = Schemas['AskResponse']
+export type Notification = Schemas['NotificationResponse']
+export type NotificationPage = Schemas['PageResponseNotificationResponse']
 
 export type FieldError = { field: string; message: string }
 

@@ -15,6 +15,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router'
 import { api } from '../../api/client'
 import { useSession } from '../../api/session'
 import type { Role } from '../../api/types'
+import { NotificationBell } from '../../features/notifications/NotificationBell'
 import { roleLabel } from '../../lib/labels'
 import { queryClient } from '../queryClient'
 
@@ -84,6 +85,7 @@ export function AppLayout() {
             paddingInline: 24,
           }}
         >
+          <NotificationBell />
           <span>{user?.fullName}</span>
           {role ? <Tag>{roleLabel[role]}</Tag> : null}
           <Typography.Link onClick={() => void logout()}>

@@ -249,6 +249,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tickets/{id}/ai/reply-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Сгенерировать черновик ответа клиенту */
+        post: operations["replyDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/{id}/read": {
         parameters: {
             query?: never;
@@ -345,6 +362,57 @@ export interface paths {
         put?: never;
         /** Войти и получить access JWT и refresh-cookie */
         post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assistant/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Спросить ассистента: ответ по статьям базы знаний */
+        post: operations["ask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assistant/answers/{id}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Оценить ответ ассистента: помогло или нет */
+        post: operations["feedback_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-suggestions/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Принять, изменить или отклонить подсказку ИИ */
+        post: operations["decide"];
         delete?: never;
         options?: never;
         head?: never;
@@ -516,6 +584,23 @@ export interface paths {
         };
         /** Хронология обращения */
         get: operations["history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tickets/{id}/ai-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Подсказки ИИ по обращению, новые сверху */
+        get: operations["suggestions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -791,6 +876,11 @@ export interface components {
             description: string;
             /** Format: int64 */
             categoryId?: number;
+            /**
+             * Format: int64
+             * @description Ответ ассистента, после которого клиент создаёт обращение; канал станет AI_ASSISTANT
+             */
+            assistantSuggestionId?: number;
         };
         CommentResponse: {
             /** Format: int64 */
@@ -923,6 +1013,46 @@ export interface components {
             /** Format: int64 */
             version?: number;
         };
+        /** @description Подсказка ИИ по обращению */
+        AiSuggestionResponse: {
+            /** Format: int64 */
+            id?: number;
+            /** Format: int64 */
+            ticketId?: number;
+            /** @enum {string} */
+            type?: "CLASSIFICATION" | "REPLY_DRAFT" | "SELF_SERVICE";
+            /** @enum {string} */
+            status?: "PENDING" | "APPLIED" | "ACCEPTED" | "MODIFIED" | "REJECTED" | "FAILED";
+            /** Format: int64 */
+            suggestedCategoryId?: number;
+            suggestedCategoryName?: string;
+            /** @enum {string} */
+            suggestedPriority?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            /** @enum {string} */
+            sentiment?: "POSITIVE" | "NEUTRAL" | "NEGATIVE";
+            summary?: string;
+            generatedText?: string;
+            confidence?: number;
+            provider?: string;
+            model?: string;
+            /** Format: int32 */
+            latencyMs?: number;
+            errorMessage?: string;
+            /** Format: int64 */
+            decidedBy?: number;
+            /** Format: date-time */
+            decidedAt?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            /** @description Статьи, на которые опирается черновик; заполняется только в ответе на генерацию */
+            articles?: components["schemas"]["ArticleResponse"][];
+        };
+        ArticleResponse: {
+            /** Format: int64 */
+            id?: number;
+            title?: string;
+            excerpt?: string;
+        };
         NotificationResponse: {
             /** Format: int64 */
             id?: number;
@@ -983,6 +1113,39 @@ export interface components {
             /** Format: email */
             email: string;
             password: string;
+        };
+        /** @description Вопрос клиента ассистенту */
+        AskRequest: {
+            question: string;
+        };
+        /** @description Ответ ассистента по базе знаний */
+        AskResponse: {
+            /** Format: int64 */
+            suggestionId?: number;
+            answer?: string;
+            articles?: components["schemas"]["ArticleResponse"][];
+            suggestCreateTicket?: boolean;
+        };
+        AnswerFeedbackRequest: {
+            helpful: boolean;
+        };
+        AnswerFeedbackResponse: {
+            /** Format: int64 */
+            suggestionId?: number;
+            /** @enum {string} */
+            status?: "PENDING" | "APPLIED" | "ACCEPTED" | "MODIFIED" | "REJECTED" | "FAILED";
+            helpful?: boolean;
+        };
+        /** @description Решение по подсказке ИИ; categoryId и priority нужны для MODIFY */
+        DecisionRequest: {
+            /** @enum {string} */
+            decision: "ACCEPT" | "MODIFY" | "REJECT";
+            /** Format: int64 */
+            categoryId?: number;
+            /** @enum {string} */
+            priority?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+            /** Format: int64 */
+            version?: number;
         };
         CreateEmployeeRequest: {
             /** Format: email */
@@ -1599,6 +1762,28 @@ export interface operations {
             };
         };
     };
+    replyDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AiSuggestionResponse"];
+                };
+            };
+        };
+    };
     read: {
         parameters: {
             query?: never;
@@ -1723,6 +1908,82 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["AuthResponse"];
+                };
+            };
+        };
+    };
+    ask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AskResponse"];
+                };
+            };
+        };
+    };
+    feedback_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerFeedbackRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AnswerFeedbackResponse"];
+                };
+            };
+        };
+    };
+    decide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AiSuggestionResponse"];
                 };
             };
         };
@@ -2026,6 +2287,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["HistoryResponse"][];
+                };
+            };
+        };
+    };
+    suggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AiSuggestionResponse"][];
                 };
             };
         };

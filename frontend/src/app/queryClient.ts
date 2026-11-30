@@ -4,10 +4,20 @@ import { notifyError } from '../lib/notify'
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
-    onError: (error) => notifyError(error),
+    // Фоновые опросы с meta.silent не показывают всплывающую ошибку.
+    onError: (error, query) => {
+      if (!query.meta?.silent) {
+        notifyError(error)
+      }
+    },
   }),
   mutationCache: new MutationCache({
-    onError: (error) => notifyError(error),
+    // Мутация с meta.silent сама показывает ошибку рядом с формой.
+    onError: (error, _variables, _context, mutation) => {
+      if (!mutation.meta?.silent) {
+        notifyError(error)
+      }
+    },
   }),
   defaultOptions: {
     queries: { retry: false, refetchOnWindowFocus: false },

@@ -25,3 +25,8 @@ class ResizeObserverStub {
 }
 
 window.ResizeObserver = ResizeObserverStub
+
+// jsdom не вычисляет стили полосы прокрутки, которые Ant Design запрашивает при открытии модалки.
+const computedStyle = window.getComputedStyle.bind(window)
+window.getComputedStyle = (element, pseudoElement) =>
+  computedStyle(element, pseudoElement === '::-webkit-scrollbar' ? undefined : pseudoElement)

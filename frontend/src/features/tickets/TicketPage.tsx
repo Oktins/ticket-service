@@ -5,16 +5,31 @@ import { useParams } from 'react-router'
 
 import { api } from '../../api/client'
 import { useSession } from '../../api/session'
-import { ApiError, type TicketDetails, type TicketStatus } from '../../api/types'
+import {
+  ApiError,
+  type TicketDetails,
+  type TicketStatus,
+  type TicketSummary,
+} from '../../api/types'
 import { LoadState } from '../../components/LoadState'
 import { SlaBadge } from '../../components/SlaBadge'
 import { StatusTag } from '../../components/StatusTag'
 import { availableActions } from '../../lib/availableActions'
 import { dueHint, formatDateTime, formatPaused } from '../../lib/format'
 import { channelLabel, historyLabel, priorityLabel, statusLabel } from '../../lib/labels'
+import { AiPanel } from '../assistant/AiPanel'
 import { CommentBox, TicketActions } from './TicketActions'
 
 const flow: TicketStatus[] = ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']
+const ROUTING_WINDOW_MS = 2 * 60 * 1000
+
+/** Новое обращение без исполнителя, созданное меньше двух минут назад: ИИ ещё может его разобрать. */
+export function awaitingRouting(card?: TicketSummary, now = Date.now()): boolean {
+  if (!card || card.status !== 'NEW' || card.assigneeId != null || !card.createdAt) {
+    return false
+  }
+  return now - new Date(card.createdAt).getTime() < ROUTING_WINDOW_MS
+}
 
 export function TicketPage() {
   const { id } = useParams()
@@ -23,8 +38,12 @@ export function TicketPage() {
   const ticket = useQuery({
     queryKey: ['ticket', id],
     queryFn: () => api<TicketDetails>(`/tickets/${id}`),
+    // Пока новое обращение ждёт маршрутизации, карточка обновляется сама.
+    refetchInterval: (query) => (awaitingRouting(query.state.data?.ticket) ? 3000 : false),
   })
   const card = ticket.data?.ticket
+  const staff = user?.role === 'AGENT' || user?.role === 'SUPERVISOR'
+  const finalStatus = card?.status === 'CLOSED' || card?.status === 'CANCELLED'
   const current = flow.indexOf(
     card?.status === 'WAITING_CUSTOMER' ? 'IN_PROGRESS' : (card?.status ?? 'NEW'),
   )
@@ -68,7 +87,13 @@ export function TicketPage() {
             <span>{card.priority ? priorityLabel[card.priority] : ''}</span>
             <SlaBadge status={card.slaStatus} paused={Boolean(card.slaPausedAt)} />
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 240px', gap: 24 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: staff ? 'minmax(0, 1fr) 320px' : 'minmax(0, 1fr) 240px',
+              gap: 24,
+            }}
+          >
             <div>
               {ticket.data ? <TicketActions details={ticket.data} /> : null}
               <Steps
@@ -152,7 +177,11 @@ export function TicketPage() {
                         />
                         <div ref={talkEnd} />
                         {canComment && card.id ? (
-                          <CommentBox ticketId={card.id} staff={user?.role !== 'CLIENT'} />
+                          <CommentBox
+                            ticketId={card.id}
+                            staff={user?.role !== 'CLIENT'}
+                            canDraft={staff && !finalStatus}
+                          />
                         ) : null}
                       </>
                     ),
@@ -190,7 +219,11 @@ export function TicketPage() {
                 </Card>
               ) : null}
             </div>
-            <aside />
+            <aside>
+              {staff && card.id ? (
+                <AiPanel ticket={card} analysing={awaitingRouting(card)} />
+              ) : null}
+            </aside>
           </div>
         </>
       ) : null}
