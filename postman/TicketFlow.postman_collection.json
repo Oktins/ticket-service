@@ -1,0 +1,919 @@
+{
+  "info": {
+    "name": "TicketFlow Beta",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Требуется вход",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{apiBase}}/auth/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Войти (client)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{apiBase}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\": \"client1@ticketflow.by\", \"password\": \"{{demoPassword}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const loginPayload = pm.response.json();",
+                  "pm.expect(loginPayload.accessToken).to.be.a(\"string\");",
+                  "pm.environment.set(\"clientToken\", loginPayload.accessToken);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ИИ и ассистент",
+      "item": [
+        {
+          "name": "Ответ по базе знаний",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{clientToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/assistant/ask",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"question\": \"Не могу войти, забыл пароль\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const answer = pm.response.json();",
+                  "pm.expect(answer.articles).to.be.an(\"array\").that.is.not.empty;",
+                  "pm.environment.set(\"suggestionId\", answer.suggestionId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Оценить ответ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{clientToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/assistant/answers/{{suggestionId}}/feedback",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"helpful\": false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().status).to.eql(\"REJECTED\");"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Обращения",
+      "item": [
+        {
+          "name": "Создать обращение",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{clientToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/tickets",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"subject\": \"Проверка портала после смены пароля\", \"description\": \"Не могу войти в портал с новой учётной записью, прошу помочь.\", \"assistantSuggestionId\": {{suggestionId}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const ticket = pm.response.json().ticket;",
+                  "pm.expect(ticket.channel).to.eql(\"AI_ASSISTANT\");",
+                  "pm.environment.set(\"ticketId\", ticket.id);",
+                  "pm.environment.set(\"routeAttempts\", 0);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Дождаться маршрутизации",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{clientToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/tickets/{{ticketId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const ticket = pm.response.json().ticket;",
+                  "const agents = {\"Алексей Морозов\":\"agent1@ticketflow.by\",\"Марина Ковалёва\":\"agent2@ticketflow.by\",",
+                  "  \"Игорь Савицкий\":\"agent3@ticketflow.by\",\"Ольга Петрова\":\"agent4@ticketflow.by\",\"Павел Гринь\":\"agent5@ticketflow.by\"};",
+                  "const attempt = Number(pm.environment.get(\"routeAttempts\")) + 1;",
+                  "pm.environment.set(\"routeAttempts\", attempt);",
+                  "if (ticket.status === \"NEW\" && attempt < 20) {",
+                  "  pm.execution.setNextRequest(\"Дождаться маршрутизации\");",
+                  "} else {",
+                  "  pm.test(\"ИИ назначил исполнителя\", () => pm.expect(agents[ticket.assigneeName]).to.be.a(\"string\"));",
+                  "  pm.environment.set(\"agentEmail\", agents[ticket.assigneeName]);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Войти (agent)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{apiBase}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\": \"{{agentEmail}}\", \"password\": \"{{demoPassword}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const loginPayload = pm.response.json();",
+                  "pm.expect(loginPayload.accessToken).to.be.a(\"string\");",
+                  "pm.environment.set(\"agentToken\", loginPayload.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Переход START",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{agentToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/tickets/{{ticketId}}/transitions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"action\": \"START\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().ticket.id).to.eql(Number(pm.environment.get(\"ticketId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Сгенерировать черновик",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{agentToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/tickets/{{ticketId}}/ai/reply-draft"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const draft = pm.response.json();",
+                  "pm.expect(draft.generatedText).to.be.a(\"string\");",
+                  "pm.environment.set(\"draftId\", draft.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ответить клиенту",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{agentToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/tickets/{{ticketId}}/comments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"body\": \"Проверили доступ. Войдите повторно с полным адресом.\", \"visibility\": \"PUBLIC\", \"aiSuggestionId\": {{draftId}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.expect(pm.response.json().source).to.eql(\"AI_DRAFT\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Переход WAIT_CUSTOMER",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{agentToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/tickets/{{ticketId}}/transitions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"action\": \"WAIT_CUSTOMER\", \"comment\": \"Уточните, пожалуйста, получилось ли войти.\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().ticket.id).to.eql(Number(pm.environment.get(\"ticketId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Клиент отвечает",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{clientToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/tickets/{{ticketId}}/comments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"body\": \"Вход восстановился, спасибо.\", \"visibility\": \"PUBLIC\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Переход RESOLVE",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{agentToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/tickets/{{ticketId}}/transitions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"action\": \"RESOLVE\", \"comment\": \"Доступ восстановлен.\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().ticket.id).to.eql(Number(pm.environment.get(\"ticketId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Переход CLOSE",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{clientToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/tickets/{{ticketId}}/transitions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"action\": \"CLOSE\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().ticket.id).to.eql(Number(pm.environment.get(\"ticketId\")));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "База знаний",
+      "item": [
+        {
+          "name": "Найти статью",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{clientToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/kb/articles?q=пароль"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const article = pm.response.json().content[0];",
+                  "pm.expect(article.status).to.eql(\"PUBLISHED\");",
+                  "pm.environment.set(\"articleId\", article.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Открыть статью",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{clientToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/kb/articles/{{articleId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().content).to.be.a(\"string\");"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Уведомления",
+      "item": [
+        {
+          "name": "Список уведомлений",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{clientToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/notifications?size=10"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().content).to.be.an(\"array\");"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Дашборд и отчёты",
+      "item": [
+        {
+          "name": "Войти (supervisor)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{apiBase}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\": \"supervisor@ticketflow.by\", \"password\": \"{{demoPassword}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const loginPayload = pm.response.json();",
+                  "pm.expect(loginPayload.accessToken).to.be.a(\"string\");",
+                  "pm.environment.set(\"supervisorToken\", loginPayload.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Дашборд SLA",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{supervisorToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/dashboard/sla"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().counters.active).to.be.a(\"number\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Отчёт R1",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{supervisorToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/reports/R1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().code).to.eql(\"R1\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Отчёт R2",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{supervisorToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/reports/R2"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().code).to.eql(\"R2\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Отчёт R3",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{supervisorToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/reports/R3"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().code).to.eql(\"R3\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Отчёт R4",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{supervisorToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/reports/R4"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.json().code).to.eql(\"R4\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CSV по SLA",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{supervisorToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/reports/R1/export?format=csv"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"text/csv\");"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Администрирование",
+      "item": [
+        {
+          "name": "Войти (admin)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{apiBase}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\": \"admin@ticketflow.by\", \"password\": \"{{demoPassword}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const loginPayload = pm.response.json();",
+                  "pm.expect(loginPayload.accessToken).to.be.a(\"string\");",
+                  "pm.environment.set(\"adminToken\", loginPayload.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Группы поддержки",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/support-groups"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Ошибки",
+      "item": [
+        {
+          "name": "Отчёт закрыт для клиента",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{clientToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/reports/R1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Несуществующее обращение",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{clientToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/tickets/999999999"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Переход START",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{agentToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/tickets/{{ticketId}}/transitions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"action\": \"START\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Слишком большой период",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{supervisorToken}}"
+              }
+            ],
+            "url": "{{apiBase}}/reports/R1?from=2020-01-01&to=2023-01-01"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

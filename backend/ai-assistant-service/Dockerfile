@@ -1,7 +1,7 @@
 FROM eclipse-temurin:21-jdk AS build
 WORKDIR /build
 COPY . .
-RUN chmod +x mvnw && ./mvnw -B -pl ai-assistant-service -am package -DskipTests
+RUN --mount=type=cache,id=ticketflow-maven,target=/root/.m2,sharing=locked chmod +x mvnw && ./mvnw -B -pl ai-assistant-service -am package -DskipTests
 
 FROM eclipse-temurin:21-jre
 RUN apt-get update \

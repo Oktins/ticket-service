@@ -1,29 +1,21 @@
 #!/usr/bin/env bash
-# Восстановление БД TicketFlow из файла, созданного scripts/backup.sh.
+# Восстановление в пустую базу данных. Сбои откатывают все восстановленные записи.
 set -euo pipefail
 
-if [[ $# -ne 1 ]]; then
-  echo "Использование: scripts/restore.sh backups/ticketflow-YYYYMMDD-HHMMSS.sql" >&2
+if [[ $# -lt 1 || $# -gt 2 ]]; then
+  echo "Использование: scripts/restore.sh backups/ticketflow-*.sql [имя_пустой_базы]" >&2
   exit 1
 fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
 FILE="$1"
 if [[ ! -f "$FILE" ]]; then
   echo "Файл не найден: $FILE" >&2
   exit 1
 fi
+cd "$ROOT"
 
-if [[ -f .env ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source .env
-  set +a
-fi
-
-DB_USER="${POSTGRES_USER:-ticketflow}"
-DB_NAME="${POSTGRES_DB:-ticketflow}"
-
-docker compose exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 < "$FILE"
+docker compose exec -T postgres sh -c '
+  exec psql --username="$POSTGRES_USER" --dbname="${1:-$POSTGRES_DB}" --single-transaction -v ON_ERROR_STOP=1
+' sh "${2:-}" < "$FILE"
 echo "База восстановлена из $FILE"

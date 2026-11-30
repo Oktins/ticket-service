@@ -6,13 +6,13 @@
 
 ## Стек
 
-Java 21, Spring Boot 4, PostgreSQL 17, Flyway, Apache Kafka 4 (KRaft), React — со второго этапа. Версии зависимостей зафиксированы в `docs/DEV_NOTES.md`.
+Java 21, Spring Boot 4, PostgreSQL 17, Flyway, Apache Kafka 4 (KRaft), React 19 и Recharts. Версии зависимостей зафиксированы в `docs/DEV_NOTES.md`.
 
 ## Быстрый старт
 
 ```bash
-cp .env.example .env
-docker compose up --build -d
+test -f .env || cp .env.example .env
+docker compose up --build -d --wait
 ```
 
 - Интерфейс: http://localhost:8080
@@ -21,7 +21,7 @@ docker compose up --build -d
 - ИИ-сервис: http://localhost:8082/actuator/health
 - Kafka UI: http://localhost:8090
 
-Профиль `demo` создаёт демо-пользователей (пароль у всех `Demo1234!`):
+Профиль `demo` создаёт 70 исторических обращений, 25 вопросов ассистенту, статьи и демо-пользователей (пароль у всех `Demo1234!`):
 
 | E-mail | Роль |
 |---|---|
@@ -29,6 +29,13 @@ docker compose up --build -d
 | `supervisor@ticketflow.by` | Руководитель |
 | `agent1@ticketflow.by` … `agent5@ticketflow.by` | Агенты |
 | `client1@ticketflow.by` … `client4@ticketflow.by` | Клиенты |
+
+## Сценарий первого показа
+
+1. Под `client1@ticketflow.by` откройте «Новое обращение», задайте вопрос «Не могу войти, забыл пароль» и нажмите «Не помогло — создать обращение». Карточка обновится при назначении агента.
+2. Под назначенным агентом откройте карточку из «Моих» в очереди. Покажите резюме, категорию и уверенность ИИ. Сгенерируйте и отправьте черновик. Под клиентом ответ появится в карточке и придёт уведомление.
+3. Под `supervisor@ticketflow.by` откройте дашборд SLA. Выберите группу, перейдите в проблемное обращение, затем откройте R1 и выгрузите CSV. R4 показывает статистику классификации и самообслуживания на синтетических данных.
+4. В базе знаний агент сохраняет черновик, руководитель публикует его, клиент находит статью поиском.
 
 ## ИИ-классификация и Kafka
 
@@ -68,7 +75,16 @@ Vite проксирует `/api` на `http://localhost:8081`. Для этого
 cd backend && ./mvnw -B verify
 ```
 
-Резервная копия БД: `scripts/backup.sh`, восстановление: `scripts/restore.sh backups/<файл>.sql`.
+Резервная копия БД: `scripts/backup.sh`. Для проверки восстановления создайте пустую базу с другим именем и передайте её вторым аргументом: `scripts/restore.sh backups/<файл>.sql имя_пустой_базы`. Восстановление выполняется в одной транзакции.
+
+Проверка API через Newman на запущенном демо-стенде:
+
+```bash
+npx --yes newman@6.2.2 run postman/TicketFlow.postman_collection.json \
+  -e postman/TicketFlow.local.postman_environment.json --delay-request 350
+```
+
+Контрольная выборка для оценки классификации и команды запуска описаны в `docs/eval/README.md`.
 
 ## Дымовая проверка
 
@@ -82,7 +98,7 @@ cd backend && ./mvnw -B verify
 
 ## Сквозной тест (Playwright)
 
-Проверяет весь стек через nginx на `http://localhost:8080`: вход четырёх ролей, жизненный цикл обращения, переназначение, администрирование, выход, права доступа и обновление токена в двух вкладках. Заодно сохраняет 17 скриншотов в `docs/screenshots/`.
+Проверяет весь стек через nginx на `http://localhost:8080`: вход четырёх ролей, жизненный цикл обращения, переназначение, администрирование, выход, права доступа и обновление токена в двух вкладках. Проверяет также публикацию статьи, отчёты и скачивание CSV. Снимки сохраняются в `docs/screenshots/` или в каталог из `E2E_SCREENSHOTS_DIR`.
 
 ```bash
 docker compose up --build -d          # стек с демо-данными; пересборка обязательна после правок frontend
@@ -95,3 +111,24 @@ npm run e2e
 Другой адрес: `E2E_BASE_URL=http://host:port npm run e2e`. Тест создаёт только собственные данные (обращения с темой `E2E <timestamp>` и сотрудника `e2e-<timestamp>@ticketflow.test`) и ничего не удаляет. Учётные записи сценария: `client1@ticketflow.by`, `client2@ticketflow.by`, `agent1@ticketflow.by`, `supervisor@ticketflow.by`, `admin@ticketflow.by`, пароль `Demo1234!`.
 
 Backend собирается на JDK 21. Если по умолчанию стоит другая версия: `JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./mvnw -B verify`.
+
+
+## Telegram
+
+Создайте бота через BotFather, добавьте его в чат группы и дайте ему право отправлять сообщения. Чтобы узнать ID чата, отправьте сообщение или команду боту в целевом чате и посмотрите `message.chat.id` в ответе Bot API `getUpdates`. Укажите ID в форме группы администратора, токен в локальном `.env` как `TELEGRAM_BOT_TOKEN`, публичный адрес портала как `APP_PUBLIC_URL`. Перезапустите `ticket-service` и задайте `telegram.enabled=true` в настройках. Уведомления приходят при автоматическом назначении критического обращения и при нарушении срока решения.
+
+## Мониторинг
+
+```bash
+docker compose --profile monitoring up -d
+```
+
+Prometheus доступен на http://localhost:9090, дашборд Grafana формируется автоматически на http://localhost:3000/d/ticketflow/. Эти порты привязаны к loopback. Пароль администратора Grafana можно задать через `GRAFANA_ADMIN_PASSWORD`.
+
+## Развёртывание за HTTPS-прокси
+
+Перед запуском задайте собственные `POSTGRES_PASSWORD`, `JWT_SECRET`, `INTERNAL_API_KEY`, `CORS_ALLOWED_ORIGINS` и `APP_PUBLIC_URL`. Используйте новый Compose-проект без демо-тома. Переадресуйте внешние HTTPS-запросы на порт frontend, по умолчанию `127.0.0.1:8080`. У остальных контейнеров порты остаются внутри сети Compose. Учётные записи профиля `demo` в этом режиме не создаются.
+
+```bash
+docker compose -p ticketflow-prod -f docker-compose.yml -f docker-compose.prod.yml up --build -d --wait
+```
