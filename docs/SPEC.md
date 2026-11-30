@@ -2,7 +2,7 @@
 
 > **Единственный источник правды** для кода (Cursor) и пояснительной записки (Claude).
 > Тема курсовой работы: «Программное средство реализации тикет-сервиса с интеграцией ИИ-ассистента и системы управления обращениями».
-> Дисциплина: ИИСиК, БГУИР, 2026. Версия спецификации: 1.3 (15.11.2026, этап 3; список изменений — в конце файла, раздел «История изменений»).
+> Дисциплина: ИИСиК, БГУИР, 2026. Версия спецификации: 1.4 (30.11.2026, этап 3b; список изменений — в конце файла, раздел «История изменений»).
 >
 > Правило: любое отклонение от спецификации в коде фиксируется в `docs/DEV_NOTES.md` (раздел «Отклонения»), а в спецификацию вносится только после согласования.
 
@@ -323,7 +323,7 @@ CHECK: `resolved_at IS NULL OR resolved_at >= created_at`; `closed_at IS NULL OR
 | source_event_id | UUID | UNIQUE (идемпотентность потребителя Kafka) |
 | decided_by | BIGINT | FK → users |
 | decided_at, created_at | TIMESTAMPTZ | created_at NOT NULL DEFAULT now() |
-CHECK: `(type = 'SELF_SERVICE') = (ticket_id IS NULL)`. Индекс (ticket_id, type, created_at DESC).
+CHECK: `(type = 'SELF_SERVICE') = (ticket_id IS NULL)`. Индекс (ticket_id, type, created_at DESC). Для SELF_SERVICE начальный статус `PENDING`. Автор вопроса может один раз поставить оценку: `helpful=true` переводит подсказку в `ACCEPTED`, `false` — в `REJECTED`. Повторная оценка возвращает 409.
 
 **14. `knowledge_articles`**
 | Поле | Тип | Ограничения |
@@ -405,7 +405,7 @@ roles 1—N users; users 1—N refresh_tokens; users M—N support_groups (че�
 Пользователи (пароль у всех `Demo1234!`): `admin@ticketflow.by`, `supervisor@ticketflow.by`, 5 агентов, распределённых по группам (один агент состоит в двух группах), 4 клиента. 12 опубликованных и 2 черновые статьи БЗ. 60–80 исторических обращений за последние 30 дней в разных статусах, с перепиской, историей, оценками и ИИ-подсказками — чтобы отчёты и дашборд были содержательными. Исторические обращения появляются на этапе 3; на этапе 1 — только пользователи, группы и статьи.
 
 ### 6.5 Ключевые запросы со связанными данными (для ПЗ, ≥5)
-Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_groups, фильтры и сортировка); Q2 активная нагрузка агентов группы (group_members ⋈ users ⟕ tickets, GROUP BY); Q3 отчёт R1 SLA по группам и приоритетам; Q4 отчёт R2 эффективность агентов (tickets ⋈ users ⟕ ticket_feedback); Q5 отчёт R4 эффективность ИИ (ai_suggestions ⋈ tickets); Q6 полнотекстовый поиск статей (knowledge_articles ⋈ categories, ts_rank).
+Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_groups, фильтры и сортировка); Q2 активная нагрузка агентов группы (group_members ⋈ users ⟕ tickets, GROUP BY); Q3 отчёт R1 SLA по группам и приоритетам; Q4 отчёт R2 эффективность агентов (tickets ⋈ users ⟕ ticket_feedback); Q5 отчёт R4 эффективность ИИ (ai_suggestions ⋈ tickets); Q6 полнотекстовый поиск опубликованных статей по `search_vector` с русской конфигурацией PostgreSQL. Слова вопроса очищаются от пунктуации, дедублируются и соединяются через `or` для `websearch_to_tsquery`. Результат ранжируется по `ts_rank`, поддерживает фильтр по категории и содержит текстовую выдержку.
 
 ---
 
@@ -584,7 +584,7 @@ Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_gro
 | GET /categories | auth | активные категории |
 | GET /support-groups | AGENT+ | группы (для эскалации) |
 | GET /support-groups/{id}/members | SUPERVISOR, ADMIN | активные агенты группы (роль AGENT, status ACTIVE) для переназначения (UC-16) |
-| POST /tickets | CLIENT | создать (FR-06) |
+| POST /tickets | CLIENT | создать (FR-06); необязательный `assistantSuggestionId` принимает собственный ответ SELF_SERVICE и устанавливает канал `AI_ASSISTANT`. Чужой или отсутствующий ответ → 404 |
 | GET /tickets | auth | список с фильтрами (`status` — несколько, `priority`, `categoryId`, `groupId`, `assigneeId`, `slaStatus`, `scope=mine\|group\|unassigned\|all`, `q`, `createdFrom`, `createdTo`); клиент всегда видит только свои |
 | GET /tickets/{id} | автор, AGENT группы, SUPERVISOR, ADMIN | карточка (FR-09); INTERNAL-комментарии клиенту не отдаются |
 | PATCH /tickets/{id}/classification | AGENT, SUPERVISOR | ручная смена категории и/или приоритета `{categoryId, priority, reason}` |
@@ -593,14 +593,14 @@ Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_gro
 | POST /tickets/{id}/transitions | по таблице раздела 5 | `{action, comment, reason}` (FR-11, FR-15, FR-16) |
 | POST /tickets/{id}/escalate | AGENT, SUPERVISOR | `{groupId, reason}` (FR-20) |
 | GET /tickets/{id}/comments | доступ к карточке | переписка |
-| POST /tickets/{id}/comments | автор, AGENT, SUPERVISOR | `{body, visibility, aiSuggestionId?}` (FR-10, FR-17) |
+| POST /tickets/{id}/comments | автор, AGENT, SUPERVISOR | `{body, visibility, aiSuggestionId?}` (FR-10, FR-17); сотрудник может отправить `PENDING`-черновик того же обращения публичным комментарием с источником `AI_DRAFT` |
 | GET /tickets/{id}/history | AGENT+ (клиенту — только смены статуса) | хронология |
-| GET /tickets/{id}/ai-suggestions | AGENT+ | ИИ-подсказки |
-| POST /tickets/{id}/ai/reply-draft | AGENT, SUPERVISOR | сгенерировать черновик (FR-19) |
-| POST /ai-suggestions/{id}/decision | AGENT, SUPERVISOR | `{decision: ACCEPT\|REJECT\|MODIFY, categoryId?, priority?}` (FR-18) |
+| GET /tickets/{id}/ai-suggestions | AGENT, SUPERVISOR, ADMIN при доступе к обращению | ИИ-подсказки от новых к старым с названием предложенной категории |
+| POST /tickets/{id}/ai/reply-draft | AGENT группы, SUPERVISOR | сгенерировать черновик для нефинального обращения по публичной переписке клиента и агента с учётом до трёх статей (FR-19) |
+| POST /ai-suggestions/{id}/decision | AGENT, SUPERVISOR | `{decision: ACCEPT\|REJECT\|MODIFY, categoryId?, priority?, version?}` (FR-18); `version` — версия обращения |
 | POST /tickets/{id}/feedback | CLIENT-автор | оценка (FR-12) |
-| POST /assistant/ask | CLIENT | самообслуживание (FR-04) |
-| POST /assistant/answers/{id}/feedback | CLIENT | `{helpful}` (FR-05) |
+| POST /assistant/ask | CLIENT | `{question}` от 10 до 2000 символов → `{suggestionId, answer, articles, suggestCreateTicket}` (FR-04). Если статьи не найдены, возвращается предложение создать обращение без обращения к LLM |
+| POST /assistant/answers/{id}/feedback | CLIENT, автор вопроса | `{helpful}` (FR-05); повтор → 409, чужой ответ → 404 |
 | GET /kb/articles, GET /kb/articles/{id} | auth (клиент — только PUBLISHED) | поиск `q`, `categoryId`, `status` |
 | POST /kb/articles, PUT /kb/articles/{id} | AGENT, SUPERVISOR | черновик и редактирование |
 | POST /kb/articles/{id}/publish, /archive | SUPERVISOR | публикация и архив |
@@ -615,6 +615,15 @@ Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_gro
 | GET /admin/calendar?year=, POST /admin/calendar/sync?year=, PUT /admin/calendar/{date} | ADMIN | FR-27 |
 | GET /admin/settings, PUT /admin/settings/{key} | ADMIN | FR-28 |
 | GET /actuator/health, /actuator/prometheus, /actuator/info | health — публично, остальное — внутренняя сеть | мониторинг |
+
+Решения по подсказке CLASSIFICATION:
+
+| Статус | `ACCEPT` | `MODIFY` | `REJECT` |
+|---|---|---|---|
+| `PENDING` | применить предложенную классификацию → `ACCEPTED` | применить переданные значения → `MODIFIED` | сохранить решение → `REJECTED` |
+| `APPLIED` | подтвердить текущие значения → `ACCEPTED` | применить переданные значения → `MODIFIED` | сохранить решение без отката классификации → `REJECTED` |
+
+При изменении классификации применяются общие правила пересчёта SLA и маршрутизации. Для `PENDING`-черновика кнопка «Отбросить» отправляет `REJECT`. При отправке публичного комментария подсказка получает `ACCEPTED`, если текст совпал с черновиком после удаления крайних пробелов и нормализации переводов строк, или `MODIFIED`, если сотрудник его изменил. Повторное решение по подсказке возвращает 409.
 
 Удаление обращений через API не предусмотрено (только отмена), что сохраняет аудит.
 
@@ -640,7 +649,7 @@ Q1 очередь агента (tickets ⋈ categories ⋈ users ⋈ support_gro
 - Структурированные JSON-логи (встроенный structured logging Spring Boot, формат ECS) в обоих сервисах; поля: `traceId`, `spanId`, `ticketNumber` (MDC, где применимо).
 - Бизнес-логи уровня INFO: создание, назначение, смена статуса, эскалация, нарушение SLA, применение ИИ; интеграции: запрос и ответ (без тела с ПДн), длительность, статус; Kafka: отправка, получение, повтор, DLT — WARN/ERROR.
 - Micrometer Tracing: `traceId` сквозной через HTTP (RestClient) и Kafka.
-- Actuator: `health` (db, kafka — собственный `KafkaHealthIndicator` через AdminClient с таймаутом 3 с; `aiAssistant` — проверка доступности ai-service, появится вместе с синхронными вызовами ИИ на этапе 3b; liveness и readiness), `prometheus`, `info`. Группа readiness включает только `db` и `kafka`: недоступность ИИ-сервиса не делает ticket-service неготовым (NFR-04). Healthcheck контейнера использует `/actuator/health/readiness`.
+- Actuator: `health` (db, kafka — собственный `KafkaHealthIndicator` через AdminClient с таймаутом 3 с; `aiAssistant` — проверка доступности ai-assistant-service; liveness и readiness), `prometheus`, `info`. Группа readiness включает только `db` и `kafka`: недоступность ИИ-сервиса не делает ticket-service неготовым (NFR-04). Healthcheck контейнера использует `/actuator/health/readiness`.
 - Метрики приложения: `tickets_created_total`, `tickets_routed_total{method}`, `ticket_transitions_total{action}`, `sla_breaches_total`, `outbox_pending` (gauge), `kafka_dlt_messages_total{topic}`, `ai_requests_total{type,status,provider}`, `ai_latency_seconds{type}`, `ai_tokens_total{kind}`.
 - Grafana: provisioned дашборд «TicketFlow» (6–8 панелей).
 
@@ -671,6 +680,9 @@ Ant Design; светлая тема; основной цвет `#1F6FEB`; шри
 | Агент | Очередь (вкладки «Мои / Группа / Неназначенные», цвет SLA: зелёный, жёлтый, красный, таймер до срока); карточка обращения (реквизиты, действия по статусу, переписка с внутренними заметками, **ИИ-панель**: резюме, тональность, предложенная категория и приоритет с уверенностью, «Принять / Отклонить / Изменить», «Сгенерировать ответ» → редактируемый черновик → «Отправить»); эскалация (модальное окно); база знаний (черновики) |
 | Руководитель | Дашборд SLA (плитки, список «под угрозой / нарушено», диаграмма нагрузки агентов); все обращения с переназначением; отчёты R1–R4 (таблица + график + CSV); модерация БЗ |
 | Администратор | Пользователи; группы и состав; категории и ключевые слова; SLA-политики; производственный календарь (сетка года + «Синхронизировать»); настройки |
+
+Карточка свежего `NEW`-обращения без исполнителя опрашивается раз в 3 с до назначения или достижения двухминутного возраста. ИИ-панель запрашивает классификацию с тем же интервалом до получения результата или завершения двухминутного окна. В скрытой вкладке опрос счётчика уведомлений приостанавливается.
+
 Валидация форм — React Hook Form + Zod; правила совпадают с backend.
 
 ---
@@ -741,3 +753,8 @@ Ant Design; светлая тема; основной цвет `#1F6FEB`; шри
 4. §8, алгоритм 1: при нулевой оценке правил берётся категория-подсказка клиента; позднее применение результата ИИ; поведение резервной джобы; повторная маршрутизация при эскалации и при смене классификации.
 5. §11: параметры и ответы эндпоинтов уведомлений.
 6. §13: группа readiness (db и kafka), метки метрик; индикатор `aiAssistant` перенесён на этап 3b.
+
+**1.4 (30.11.2026, этап 3b).**
+1. §6 и §11: поиск опубликованных статей, самообслуживание, `assistantSuggestionId`, переходы оценки ответа и матрица решений по подсказкам.
+2. §11: связь черновика с публичным комментарием, источник `AI_DRAFT` и финальные статусы черновика.
+3. §13 и §15: индикатор ИИ-сервиса, опрос карточки, ИИ-панель и уведомления в шапке.

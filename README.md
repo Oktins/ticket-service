@@ -18,7 +18,7 @@ docker compose up --build -d
 - Интерфейс: http://localhost:8080
 - API и Swagger UI: http://localhost:8081/swagger-ui.html
 - Проверка живости: http://localhost:8081/actuator/health
-- ИИ-сервис (каркас): http://localhost:8082/actuator/health
+- ИИ-сервис: http://localhost:8082/actuator/health
 - Kafka UI: http://localhost:8090
 
 Профиль `demo` создаёт демо-пользователей (пароль у всех `Demo1234!`):
@@ -42,6 +42,12 @@ docker compose up --build -d
 | `openrouter` | Любой OpenAI-совместимый API: нужны `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` |
 
 После смены значения: `docker compose up -d ai-assistant-service`. Если ИИ-сервис недоступен или ответ не пришёл за 60 с, обращение маршрутизируется по правилам.
+
+### ИИ в интерфейсе
+
+- Клиент открывает «Новое обращение», задаёт вопрос ассистенту и получает ответ со статьями. Кнопка «Не помогло — создать обращение» заполняет тему и описание.
+- Агент открывает карточку назначенного обращения, проверяет классификацию и при необходимости меняет её. Кнопка «Сгенерировать ответ» добавляет редактируемый черновик в переписку. Клиент видит его после отправки агентом.
+- Колокольчик показывает последние уведомления. Нажатие отмечает уведомление прочитанным и открывает карточку обращения.
 
 - Kafka UI: http://localhost:8090 — топики `ticket.ai-analysis.requested`, `ticket.ai-analysis.completed`, `ticket.events` и их `.DLT`.
 - Метрики: http://localhost:8081/actuator/prometheus (`tickets_routed_total`, `outbox_pending`, `kafka_dlt_messages_total`), http://localhost:8082/actuator/prometheus (`ai_requests_total`, `ai_latency_seconds`, `ai_tokens_total`).
